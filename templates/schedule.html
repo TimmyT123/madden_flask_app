@@ -1,4 +1,4 @@
-{# schedule_v2.html | Version 2.1 | Status column replaced with first webhook completion timestamp #}
+{# schedule_v2.html | Version 2.2 | Status column replaced with first webhook completion timestamp #}
 {% extends "base.html" %}
 
 {% block title %}Schedule<script>
@@ -99,9 +99,13 @@
           {% if game.wurdKickoffDisplay %}
             <span class="wurd-kickoff" data-az-kickoff="{{ game.wurdKickoffIso }}">{{ game.wurdKickoffDisplay }}</span>
             <small style="display:block;opacity:.75">{{ game.wurdScheduleStatus }}</small>
+            {% if game.wurdProposedBy %}<small style="display:block;opacity:.85">Proposed by {{ game.wurdProposedBy }}</small>{% endif %}
+            {% if game.wurdConfirmedBy %}<small style="display:block;opacity:.85">Confirmed by {{ game.wurdConfirmedBy }}</small>{% endif %}
           {% else %}&mdash;{% endif %}
         </td>
-        <td>{{ game.wurdBroadcastDisplay or '—' }}</td>
+        <td>{{ game.wurdBroadcastDisplay or '—' }}
+          {% if game.wurdBroadcastBy %}<small style="display:block;color:#28baf0">{{ game.wurdBroadcastBy }}</small>{% endif %}
+        </td>
         <td>
           {% if game.completedDisplay %}
             {{ game.completedDisplay }}

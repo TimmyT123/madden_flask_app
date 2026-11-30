@@ -1,5 +1,6 @@
 # madden_flask_app_v9_5.py
-# Version: 9.7
+# Version: 9.8
+# Schedule: display proposal, confirmation and broadcast team attribution.
 # Flyer: validate live team IDs and records; restore home/away from weekly schedule.
 # Modified sections: Corrected default and hardcoded fallback league IDs to active WURD league 1886931.
 
@@ -4446,6 +4447,37 @@ def _wurd_schedule_aliases(info):
             aliases.add(re.sub(r'[^a-z0-9]', '', text.split()[-1]))
     return aliases - {''}
 
+def _wurd_schedule_actor_names(rec, records, league_id, season, team_map, pair):
+    """Infer team ownership from same-season matchup history; never use user order."""
+    players = {str(uid) for uid in (rec.get('users') or [])}
+    if len(players) != 2:
+        return {}
+    candidates = {uid: set(pair) for uid in players}
+    for other in records.values():
+        if not isinstance(other, dict) or str(other.get('league_id')) != str(league_id):
+            continue
+        if str(other.get('season')) != str(season):
+            continue
+        names = str(other.get('matchup') or '').lower().split('-')
+        if len(names) != 2:
+            continue
+        ids = []
+        for name in names:
+            key = re.sub(r'[^a-z0-9]', '', name)
+            matches = [str(tid) for tid, info in team_map.items() if key in _wurd_schedule_aliases(info)]
+            if len(matches) == 1:
+                ids.append(matches[0])
+        if len(set(ids)) != 2:
+            continue
+        for uid in players.intersection(str(u) for u in (other.get('users') or [])):
+            candidates[uid].intersection_update(ids)
+    a, b = sorted(players)
+    assignments = [(x, y) for x in candidates[a] for y in candidates[b] if x != y]
+    if len(assignments) != 1:
+        return {}
+    return {uid: team_map[tid].get('name') or team_map[tid].get('abbr') or ''
+            for uid, tid in zip((a, b), assignments[0])}
+
 def _wurd_scheduler_lookup(league_id, season, week, team_map):
     # Older records without season are only considered for the *current* season.
     latest = _load_json_safe(os.path.join(app.config['UPLOAD_FOLDER'], '_latest.json')) or {}
@@ -4540,6 +4572,7 @@ def show_schedule():
 
     scheduler_team_map = {sid: team_map[sid] for sid in id_translation}
     scheduler_matchups = _wurd_scheduler_lookup(league_id, season, week, scheduler_team_map)
+    actor_records = _load_json_safe(str(WURD_GAME_SCHEDULE_FILE)) or {}
 
     # Decorate labels (visitor first); choose 'name' or switch to 'abbr'
     prefer = "name"  # change to "abbr" if you want e.g., MIA(15-1)
@@ -4554,9 +4587,29 @@ def show_schedule():
         game['wurdKickoffIso'] = ''
         game['wurdScheduleStatus'] = ''
         game['wurdBroadcastDisplay'] = ''
+        game['wurdProposedBy'] = ''
+        game['wurdConfirmedBy'] = ''
+        game['wurdBroadcastBy'] = ''
         rec = scheduler_matchups.get(frozenset((away_id, home_id)))
         if isinstance(rec, dict):
             kickoff = rec.get('kickoff_utc')
+            actor_names = _wurd_schedule_actor_names(rec, actor_records, league_id, season,
+                                                     scheduler_team_map, {away_id, home_id})
+            history = rec.get('history') or []
+            if kickoff:
+                for idx in range(len(history) - 1, -1, -1):
+                    event = history[idx]
+                    if event.get('action') == 'propose' and event.get('kickoff_utc') == kickoff:
+                        proposer = str(event.get('by'))
+                        game['wurdProposedBy'] = actor_names.get(proposer, 'Unknown team')
+                        confirmed = {str(u) for u in (rec.get('confirmed') or [])}
+                        if len(confirmed) == 2:
+                            for response in reversed(history[idx + 1:]):
+                                uid = str(response.get('by'))
+                                if response.get('action') == 'confirm' and uid in confirmed and uid != proposer:
+                                    game['wurdConfirmedBy'] = actor_names.get(uid, 'Unknown team')
+                                    break
+                        break
             if kickoff:
                 try:
                     from zoneinfo import ZoneInfo
@@ -4587,6 +4640,7 @@ def show_schedule():
             players = rec.get('users') or []
             if any(broadcasts.get(str(uid)) is True for uid in players):
                 game['wurdBroadcastDisplay'] = 'Broadcast planned'
+                game['wurdBroadcastBy'] = ', '.join(sorted(actor_names.get(str(uid), 'Unknown team') for uid in players if broadcasts.get(str(uid)) is True))
             elif players and all(broadcasts.get(str(uid)) is False for uid in players):
                 game['wurdBroadcastDisplay'] = 'No broadcast planned'
 
