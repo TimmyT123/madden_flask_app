@@ -1,4 +1,4 @@
-// VERSION 49: Persistent catch-meter speed selector (1x–2.5x), applied per repetition.
+// VERSION 50: Persistent pass-meter speed selector; original v48 catch timing restored.
 // VERSION 48: 10–15 yd catch starts 3% left; adjustment fades to zero by 20 yd.
 // VERSION 47: ≤100 ms short/medium reaction goal; red-start penalty follows displayed reaction reading.
 // VERSION 46: ≤90 ms short/medium catch goal, 1-second next rep, sticky top result until next throw.
@@ -95,6 +95,8 @@
     // Keep this independent of drill length so Infinite practice can always exit.
     const PS_HOME_BUTTON_INDEX = 16;
     const WURD_HOME_URL = "/";
+    const PASS_METER_SPEED_STORAGE_KEY = "wurdPassMeterSpeed";
+    const PASS_METER_SPEEDS = [1, 1.25, 1.5, 2, 2.5];
     const THROW_METER_DURATION_MS = 700;
     const LOB_MAX_HOLD_MS = 141;
     const TOUCH_MAX_HOLD_MS = 427;
@@ -102,8 +104,6 @@
     // This is intentionally subtle: just enough to remind the user that deep catches hesitate.
     const DEEP_CATCH_METER_PAUSE_MS = 90;
     const CATCH_METER_MIN_STORAGE_KEY = "wurdCatchMeterMinYards";
-    const CATCH_METER_SPEED_STORAGE_KEY = "wurdCatchMeterSpeed";
-    const CATCH_METER_SPEEDS = [1, 1.5, 2, 2.5];
     const CATCH_TRAINING_STORAGE_KEY = "wurdCatchTrainingMode";
     const ROUTE_TYPE_STORAGE_KEY = "wurdCatchRouteType";
     const ROUTE_CUT_STORAGE_KEY = "wurdCatchRouteCutYards";
@@ -177,7 +177,7 @@
         mode: "offense",
         difficultyKey: "pro",
         catchMeterMinYards: 5,
-        catchMeterSpeed: 1.5,
+        passMeterSpeed: 1.5,
         catchTrainingMode: "difficult",
         totalReps: 10,
         completedReps: 0,
@@ -229,7 +229,7 @@
     function catchMeterProfile(rep) {
         const difficulty = currentDifficulty();
         return {
-            duration: (rep?.catchMeterDuration ?? difficulty.catchMeterDuration) / (rep?.catchMeterSpeed ?? state.catchMeterSpeed),
+            duration: rep?.catchMeterDuration ?? difficulty.catchMeterDuration,
             sweetStart: rep?.catchSweetStart ?? difficulty.catchSweetStart,
             sweetEnd: rep?.catchSweetEnd ?? difficulty.catchSweetEnd
         };
@@ -639,7 +639,6 @@
             catchType,
             catchTrainingMode: state.catchTrainingMode,
             catchMeterDuration: difficultProfile?.duration ?? null,
-            catchMeterSpeed: state.catchMeterSpeed,
             catchSweetStart: difficultProfile?.sweetStart ?? null,
             catchSweetEnd: difficultProfile?.sweetEnd ?? null,
             difficultStartProgress: null,
@@ -647,6 +646,7 @@
             catchInitiationLabel: null,
             catchInputReminderBuzzed: false,
             catchDecisionCorrect: null,
+            passMeterSpeed: state.passMeterSpeed,
             throwHolding: false,
             throwHeldAt: null,
             throwHoldMs: 0,
@@ -1211,7 +1211,8 @@
         }
     }
 
-    function getPassProfile(holdMs, difficulty) {
+    function getPassProfile(holdMs, difficulty, speed = 1) {
+        holdMs *= speed;
         const baseSpeed = difficulty.ballSpeed;
 
         if (holdMs < LOB_MAX_HOLD_MS) {
@@ -1297,7 +1298,7 @@
         state.preserveLastResult = false; // Next throw replaces the persistent prior result.
         rep.throwReleasedAt = performance.now();
 
-        const profile = getPassProfile(rep.throwHoldMs, currentDifficulty());
+        const profile = getPassProfile(rep.throwHoldMs, currentDifficulty(), rep.passMeterSpeed);
         rep.passType = profile.type;
 
         // The user controls throw power/type with the throw meter, but does not aim.
@@ -2495,7 +2496,8 @@
             ? Math.max(0, performance.now() - rep.throwHeldAt)
             : rep.throwHoldMs;
 
-        const progress = clamp(heldMs / THROW_METER_DURATION_MS, 0, 1);
+        const scaledHeldMs = heldMs * (rep.passMeterSpeed ?? 1);
+        const progress = clamp(scaledHeldMs / THROW_METER_DURATION_MS, 0, 1);
         const width = 150;
         const height = 12;
         const x = clamp(rep.receiver.x - width / 2, 20, canvas.width - width - 20);
@@ -2514,8 +2516,8 @@
         ctx.fill();
         ctx.stroke();
 
-        const lobWidth = width * 0.25;
-        const touchWidth = width * 0.36;
+        const lobWidth = width * LOB_MAX_HOLD_MS / THROW_METER_DURATION_MS;
+        const touchWidth = width * (TOUCH_MAX_HOLD_MS - LOB_MAX_HOLD_MS) / THROW_METER_DURATION_MS;
         const bulletWidth = width - lobWidth - touchWidth;
 
         ctx.fillStyle = "rgba(125, 211, 252, 0.45)";
@@ -2543,7 +2545,7 @@
         ctx.fillText("TOUCH", x + lobWidth + touchWidth / 2, y - 8);
         ctx.fillText("BULLET", x + lobWidth + touchWidth + bulletWidth / 2, y - 8);
 
-        const passType = heldMs < LOB_MAX_HOLD_MS ? "LOB" : heldMs < TOUCH_MAX_HOLD_MS ? "TOUCH" : "BULLET";
+        const passType = scaledHeldMs < LOB_MAX_HOLD_MS ? "LOB" : scaledHeldMs < TOUCH_MAX_HOLD_MS ? "TOUCH" : "BULLET";
         ctx.fillStyle = "#ffffff";
         ctx.font = "bold 11px Arial";
         ctx.fillText(passType, x + width / 2, y + 28);
@@ -2844,37 +2846,37 @@
         }
     }
 
-    function loadCatchMeterSpeedSetting() {
+    function loadPassMeterSpeedSetting() {
         let speed = 1.5;
         try {
-            const saved = Number(localStorage.getItem(CATCH_METER_SPEED_STORAGE_KEY));
-            if (CATCH_METER_SPEEDS.includes(saved)) speed = saved;
+            const saved = Number(localStorage.getItem(PASS_METER_SPEED_STORAGE_KEY));
+            if (PASS_METER_SPEEDS.includes(saved)) speed = saved;
         } catch (error) {}
-        state.catchMeterSpeed = speed;
+        state.passMeterSpeed = speed;
 
         const select = document.createElement("select");
-        select.id = "catchMeterSpeedSelect";
-        const names = ["Normal (1.0×)", "Fast (1.5×)", "Very Fast (2.0×)", "Extreme (2.5×)"];
-        CATCH_METER_SPEEDS.forEach((value, index) => {
+        select.id = "passMeterSpeedSelect";
+        const names = ["Normal (1.0×)", "Slightly Fast (1.25×)", "Fast (1.5×)", "Very Fast (2.0×)", "Extreme (2.5×)"];
+        PASS_METER_SPEEDS.forEach((value, index) => {
             const option = document.createElement("option");
             option.value = String(value);
             option.textContent = names[index];
             select.appendChild(option);
         });
         select.value = String(speed);
-        select.title = "Changes catch meter speed starting with the next repetition.";
+        select.title = "Changes pass meter speed starting with the next repetition.";
         const label = document.createElement("label");
-        label.textContent = "Catch Meter Speed";
+        label.textContent = "Pass Meter Speed";
         label.appendChild(select);
         const anchor = ui.catchMeterMin?.parentElement || ui.difficulty?.parentElement;
         if (anchor) anchor.insertAdjacentElement("afterend", label);
         else ui.start?.parentElement?.appendChild(label);
         select.addEventListener("change", () => {
             const value = Number(select.value);
-            if (!CATCH_METER_SPEEDS.includes(value)) return;
-            state.catchMeterSpeed = value;
+            if (!PASS_METER_SPEEDS.includes(value)) return;
+            state.passMeterSpeed = value;
             try {
-                localStorage.setItem(CATCH_METER_SPEED_STORAGE_KEY, String(value));
+                localStorage.setItem(PASS_METER_SPEED_STORAGE_KEY, String(value));
             } catch (error) {}
         });
     }
@@ -2915,7 +2917,7 @@
     ensure3DSelectors();
     loadOffenseRouteSettings();
     loadCatchMeterMinimumSetting();
-    loadCatchMeterSpeedSetting();
+    loadPassMeterSpeedSetting();
     loadCatchTrainingSetting();
     ui.catchMeterMin?.addEventListener("change", saveCatchMeterMinimumSetting);
     document.getElementById("catchTrainingSelect")?.addEventListener("change", saveCatchTrainingSetting);
