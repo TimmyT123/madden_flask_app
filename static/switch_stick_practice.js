@@ -1,3 +1,4 @@
+// VERSION 7: Live defender movement throughout routes; live-position Switch Stick targeting.
 "use strict";
 
 // VERSION 6: Pass Switch Reaction finish choices — △ play ball, □ dive, ✕ safe tackle, RS↑ Hit Stick
@@ -500,8 +501,8 @@ function beginNextRound() {
         setFeedback("Watch the receiver. Be ready for the route break...", "info");
         flickDetails.textContent = "The correct defender will not light up. Read where the route is entering coverage.";
         movementDetails.textContent = drillType === "switch_and_cover"
-            ? "After your right-stick switch, immediately use the left stick to close on the catch area."
-            : "Left-stick movement is used only in Switch and Cover mode.";
+            ? "Move your defender now. At the route break, flick the right stick while continuing to move."
+            : "Move your defender with the left stick and flick at the route break.";
         return;
     }
 
@@ -643,7 +644,7 @@ function triggerRouteBreak(timestamp) {
         activeRoute.passArrivalAt = timestamp + activeRoute.finishDuration;
         showCoverHud();
         coverPhaseLabel.textContent = "Flick to the responsible defender, then close on the catch area.";
-        movementDetails.textContent = "The pass clock is running. Switch first, then move with the left stick.";
+        movementDetails.textContent = "Keep moving with the left stick while flicking toward the responsible defender.";
     }
 
     if (reactionWindowMs > 0) {
@@ -659,6 +660,8 @@ function checkControllerInput() {
 
     const gamepad = getActiveGamepad();
     if (!gamepad) {
+        leftStickVector = { x: 0, y: 0 };
+        updateLeftStickMonitor(0, 0);
         lastPsHomePressed = false;
         controllerStatus.textContent = "No controller detected.";
         controllerStatus.classList.remove("connected");
@@ -698,7 +701,7 @@ function checkControllerInput() {
     const rawLeftX = gamepad.axes[LEFT_STICK_X_AXIS] || 0;
     const rawLeftY = gamepad.axes[LEFT_STICK_Y_AXIS] || 0;
     const movementVector = applyRadialDeadzone(rawLeftX, rawLeftY, LEFT_STICK_DEADZONE);
-    leftStickVector = (coverPhaseActive || (drillType === "pass_switch_reaction" && passReactionPhase === "play_ball")) ? movementVector : { x: 0, y: 0 };
+    leftStickVector = canMoveControlledDefender() ? movementVector : { x: 0, y: 0 };
     updateLeftStickMonitor(leftStickVector.x, leftStickVector.y);
 
     const rawX = gamepad.axes[RIGHT_STICK_X_AXIS] || 0;
@@ -922,7 +925,7 @@ function handleReactionTimeout() {
     flickDetails.textContent = "The green ring reveals the correct defender. Return the right stick to center.";
     movementDetails.textContent = drillType === "switch_and_cover"
         ? "The reaction window expired before you could switch and close on the route."
-        : "Left-stick movement is used only in Switch and Cover mode.";
+        : "Move your defender with the left stick and flick at the route break.";
     playSound(wrongSound);
     updateScoreboard();
     hideCoverHud();
@@ -940,8 +943,9 @@ function chooseDefenderFromDirection(x, y) {
     const flickDirection = normalizeVector(x, y);
     let best = null;
 
-    for (const defender of defenders) {
-        if (defender.id === currentControlledId) continue;
+    for (const baseDefender of defenders) {
+        if (baseDefender.id === currentControlledId) continue;
+        const defender = getDefender(baseDefender.id);
 
         const defenderDirection = normalizeVector(
             defender.x - current.x,
@@ -1280,9 +1284,15 @@ function getKeyboardMovementVector() {
     return normalizeVector(x, y);
 }
 
+function canMoveControlledDefender() {
+    if (!gameRunning || practicePaused || drillComplete || coverResolved || !activeRoute || activeRoute.frozen) return false;
+    if (drillType === "pass_switch_reaction") return ["route", "throw", "play_ball"].includes(passReactionPhase);
+    return drillType === "switch_and_cover" || drillType === "route_reaction";
+}
+
 function updateControlledMovement(deltaMs) {
     const passReactionMoving = drillType === "pass_switch_reaction" && passReactionPhase === "play_ball";
-    if ((!coverPhaseActive && !passReactionMoving) || coverResolved || deltaMs <= 0 || !currentControlledId) return;
+    if (!canMoveControlledDefender() || deltaMs <= 0 || !currentControlledId) return;
 
     const input = modeSelect.value === "keyboard"
         ? getKeyboardMovementVector()
@@ -1314,7 +1324,7 @@ function updateControlledMovement(deltaMs) {
 
     updateDefenderElementPosition(currentControlledId);
 
-    if (activeRoute && activeRoute.catchPoint) {
+    if (activeRoute && activeRoute.breakTriggered && activeRoute.catchPoint) {
         const moved = getDefender(currentControlledId);
         const remainingDistance = Math.hypot(
             moved.x - activeRoute.catchPoint.x,
@@ -1510,13 +1520,20 @@ function beginPassSwitchReactionRound() {
     passReactionPhase = "route";
     setFeedback("Watch the route. Wait for the throw...", "info");
     flickDetails.textContent = "After the throw: ○ only if another defender should make the play. Then choose △ / □ / ✕ / RS↑.";
-    movementDetails.textContent = "Do not guess. Read the throw, then control the defender toward the ball.";
+    movementDetails.textContent = "Move your defender during the route. Read the throw before deciding whether to switch.";
 }
 
 function updatePassSwitchReaction(timestamp) {
     if (drillType !== "pass_switch_reaction" || !activeRoute || practicePaused || drillComplete) return;
 
     if (activeRoute.breakTriggered && passReactionPhase === "route") {
+        const closest = defenders.map(d => getDefender(d.id)).reduce((best, d) => {
+            const distance = Math.hypot(d.x - activeRoute.catchPoint.x, d.y - activeRoute.catchPoint.y);
+            return !best || distance < best.distance ? { ...d, distance } : best;
+        }, null);
+        passReactionBestDefenderId = closest.id;
+        targetDefenderId = closest.id;
+        passReactionNeedsSwitch = closest.id !== currentControlledId;
         passReactionPhase = "throw";
         passReactionThrowAt = timestamp;
         roundStartedAt = timestamp;
@@ -1965,14 +1982,14 @@ function updateDrillTypeHelp() {
     routeSpeedSelect.disabled = !routeMode;
 
     practiceInstructions.textContent = passReactionMode
-        ? "When the QB throws, decide instantly: press ○ only if another defender is closer. Then steer into the play and finish with △ to play the ball, □ to dive, ✕ for a safe tackle, or Right Stick Up for a Hit Stick."
+        ? "Move your defender during the route. When the QB throws, decide instantly: press ○ only if another defender is closer. Then steer into the play and finish with △ to play the ball, □ to dive, ✕ for a safe tackle, or Right Stick Up for a Hit Stick."
         : coverMode
-            ? "Read the route break, flick the right stick to the responsible defender, then use the left stick to move him into the catch area before the pass arrives."
+            ? "Move your defender from the start of the route. At the break, flick the right stick toward the responsible defender while continuing to move with the left stick."
             : selectedType === "route_reaction"
-                ? "Watch the receiver run his route. When he makes his break, identify the coverage defender responsible for the threatened area and flick the right stick toward that defender."
+                ? "Move your defender with the left stick while reading the route. At the break, flick toward the responsible defender."
                 : "Find the pulsing coverage defender and flick the right stick toward him. The selected defender becomes your controlled defender for the next repetition.";
 
-    const showLeftStick = coverMode || passReactionMode;
+    const showLeftStick = routeMode;
     leftStickPanel.classList.toggle("hidden", !showLeftStick);
     leftStickStatus.classList.toggle("hidden", !showLeftStick);
     if (!coverMode) hideCoverHud();
