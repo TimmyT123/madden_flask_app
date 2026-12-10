@@ -1,3 +1,4 @@
+// VERSION 9: Looser coverage, projected catch switching and hold/release interception timing.
 // VERSION 8: Full-field coverage drill with five routes, repeat switching and airborne ball.
 // VERSION 7: Live defender movement throughout routes; live-position Switch Stick targeting.
 "use strict";
@@ -179,6 +180,7 @@ window.addEventListener("wurd:practice-pause", event => {
 
     if (shouldPause) {
         practicePaused = true;
+        if (fullPlay) { fullPlay.triangleHeld=false; fullPlay.meter.classList.add("hidden"); }
         pauseStartedAt = performance.now();
         pauseActiveTimers();
 
@@ -252,6 +254,7 @@ document.addEventListener("keydown", function(event) {
 
     if (event.repeat) return;
 
+    if (fullMode() && event.key.toLowerCase() === "t") { event.preventDefault(); fullTriangle(true); return; }
     if (fullMode() && event.key.toLowerCase() === "o") { event.preventDefault(); fullCircle(); return; }
     if (drillType === "pass_switch_reaction") {
         const key = event.key.toLowerCase();
@@ -274,6 +277,7 @@ document.addEventListener("keydown", function(event) {
 });
 
 document.addEventListener("keyup", function(event) {
+    if (fullMode() && event.key.toLowerCase() === "t") { fullTriangle(false); return; }
     if (practicePaused || modeSelect.value !== "keyboard") return;
 
     if (isMovementKey(event.key)) {
@@ -694,6 +698,7 @@ function checkControllerInput() {
     const trianglePressed = Boolean(gamepad.buttons[PS_TRIANGLE_BUTTON_INDEX]?.pressed);
 
     if (fullMode() && circlePressed && !lastCirclePressed) fullCircle();
+    if (fullMode()) fullTriangle(trianglePressed);
     if (drillType === "pass_switch_reaction") {
         if (circlePressed && !lastCirclePressed) handlePassReactionCircle();
         if (trianglePressed && !lastTrianglePressed) handlePassReactionFinish("play_ball");
@@ -2008,7 +2013,7 @@ function updateDrillTypeHelp() {
     if (!coverMode) hideCoverHud();
 
     document.getElementById("fullSettings").classList.toggle("hidden", selectedType !== "full_field");
-    if (selectedType === "full_field") practiceInstructions.textContent = "Read all five routes. Flick repeatedly to switch defenders, steer with the left stick, then use Circle only after the throw.";
+    if (selectedType === "full_field") practiceInstructions.textContent = "Read all five routes. Flick repeatedly to switch defenders, steer with the left stick, then use Circle to switch to the projected catch point. Hold Triangle and release in the green zone.";
     drillType = selectedType;
     updateScoreboard();
 }
@@ -2095,13 +2100,16 @@ function beginFullPlay() {
         const mid = {x,y:y-(name === "HB" ? 18 : 16)};
         const end = {x:clamp(x+({Streak:0,Post:20,Corner:-16,Out:-19,In:24}[type])*inward,5,95), y: type === "Streak" ? 10 : type === "Post" || type === "Corner" ? 15 : mid.y};
         const r = {name,assignment,type,points:[{x,y},mid,end],speed,position:{x,y}};
+        r.lag = randomBetween(650,1500)/1000; r.coverSpeed = randomBetween(48,75)/100*speed; r.leverage = randomBetween(-5,5);
         r.el = fullMarker("receiver full-receiver",name,r.position); return r;
     });
     document.getElementById("footballField").classList.add("full-field-mode");
     const qb = {x:46,y:78}; fullMarker("full-qb","QB",qb);
     const ball = fullMarker("full-ball","",qb);
+    const meter = fullMarker("full-catch-meter hidden","",qb);
+    meter.innerHTML = '<span class="full-catch-green"></span><span class="full-catch-needle"></span>';
     defenderPositions = {LCB:{x:13,y:62},RCB:{x:87,y:62},NICKEL:{x:30,y:60},OLB:{x:68,y:61},MLB:{x:50,y:65},FS:{x:34,y:31},SS:{x:70,y:31}};
-    fullPlay = {start:performance.now(),routes,qb,ball,throwMs:randomBetween(6500,8500)*routeSpeedMs/1050,flightMs:2200,assist:document.getElementById("fullAssist").value,done:false,air:false,visited:new Set(["MLB"])};
+    fullPlay = {start:performance.now(),routes,qb,ball,meter,triangleHeld:false,catchAttempt:null,throwMs:randomBetween(6500,8500)*routeSpeedMs/1050,flightMs:2200,assist:document.getElementById("fullAssist").value,done:false,air:false,visited:new Set(["MLB"])};
     roundLocked = false; coverResolved = false; renderDefenders(); showCoverHud();
     setFeedback("SNAP — read all five routes and switch freely.","info");
     flickDetails.textContent = "Right stick: switch repeatedly before the throw.";
@@ -2117,13 +2125,13 @@ function fullFlick(x,y) {
 function fullCircle() {
     const p = fullPlay;
     if (!p || !p.air || p.done || practicePaused) return;
-    const closest = defenders.map(d=>getDefender(d.id)).sort((a,b)=>fullDistance(a,p.ballPosition)-fullDistance(b,p.ballPosition))[0];
+    const closest = defenders.map(d=>getDefender(d.id)).sort((a,b)=>fullDistance(a,p.catchPoint)-fullDistance(b,p.catchPoint))[0];
     if (closest.id !== currentControlledId) {
         currentControlledId = closest.id; switchCorrectCount++; renderDefenders();
         if (!p.circleMeasured) { totalReactionMs += Math.max(0,performance.now()-p.start-p.throwMs); measuredReactionCount++; p.circleMeasured=true; }
         updateScoreboard();
     }
-    flickDetails.textContent = "Circle: closest to the live ball — " + closest.role;
+    flickDetails.textContent = "Circle: closest to projected catch point — " + closest.role;
 }
 function updateFullPlay(now,dt) {
     const p=fullPlay; if (!p || p.done) return;
@@ -2133,8 +2141,9 @@ function updateFullPlay(now,dt) {
         for (const base of defenders) {
             if (base.id === currentControlledId) continue;
             const d=getDefender(base.id), r=p.routes.find(r=>r.assignment===base.id);
-            let goal=r?{x:r.position.x,y:Math.max(9,r.position.y-3)}:{x:base.id==="FS"?32:70,y:Math.max(10,Math.min(31,...p.routes.filter(r=>base.id==="FS"?r.position.x<50:r.position.x>=50).map(r=>r.position.y-6)))};
-            const dist=fullDistance(d,goal), step=Math.min(dist,9*dt/1000);
+            const delayed=r?fullRoutePosition(r,elapsed/1000-r.lag):null;
+            let goal=r?{x:clamp(delayed.x+r.leverage,5,95),y:Math.max(9,delayed.y-4)}:{x:base.id==="FS"?32:70,y:Math.max(10,Math.min(31,...p.routes.filter(r=>base.id==="FS"?r.position.x<50:r.position.x>=50).map(r=>r.position.y-6)))};
+            const dist=fullDistance(d,goal), step=Math.min(dist,(r?r.coverSpeed: speedForHelp(p))*dt/1000);
             if(dist>0) defenderPositions[base.id]=interpolatePoint(d,goal,step/dist);
             updateDefenderElementPosition(base.id);
         }
@@ -2147,7 +2156,7 @@ function updateFullPlay(now,dt) {
         p.catchPoint=fullRoutePosition(p.target,(p.throwMs+p.flightMs)/1000);
         p.ballPosition={...p.qb};
         setFeedback("BALL OUT — Circle switches; right stick locked!","info");
-        flickDetails.textContent="Use Circle if another defender is closer to the ball.";
+        flickDetails.textContent="Circle selects nearest projected catch point. Hold Triangle, release in green.";
     }
     const remaining=p.air?p.throwMs+p.flightMs-elapsed:p.throwMs-elapsed;
     coverPhaseLabel.textContent=p.air?"BALL IN AIR — Circle only":"ROUTES LIVE — Right stick switching";
@@ -2155,14 +2164,35 @@ function updateFullPlay(now,dt) {
     passMeterFill.style.width=clamp(remaining/(p.air?p.flightMs:p.throwMs)*100,0,100)+"%";
     if (!p.air) return;
     p.ballPosition=interpolatePoint(p.qb,p.catchPoint,clamp((elapsed-p.throwMs)/p.flightMs,0,1)); fullPlace(p.ball,p.ballPosition);
+    if (p.triangleHeld && !p.catchAttempt) {
+        const d=getDefender(currentControlledId);
+        fullPlace(p.meter,{x:d.x,y:Math.max(5,d.y-6)});
+        p.meter.classList.remove("hidden");
+        p.meter.querySelector(".full-catch-needle").style.left=clamp((1-remaining/p.flightMs)*100,0,100)+"%";
+    }
     if (elapsed < p.throwMs+p.flightMs) return;
+    p.meter.classList.add("hidden");
     p.done=true; coverResolved=true; roundLocked=true;
     const nearest=Math.min(...defenders.map(d=>fullDistance(getDefender(d.id),p.catchPoint)));
     const userDistance=fullDistance(getDefender(currentControlledId),p.catchPoint);
-    const stop=nearest<=COVERAGE_RADIUS;
+    const pick=!!p.catchAttempt && p.catchAttempt.good && p.catchAttempt.id===currentControlledId && userDistance<=COVERAGE_RADIUS;
+    const stop=pick || nearest<=COVERAGE_RADIUS;
     attempts++; if(stop){score++;streak++;bestStreak=Math.max(bestStreak,streak);}else streak=0;
-    setFeedback(`${stop?"COVERED":"OPEN COMPLETION"} — ${p.target.name} (${p.target.type}). ${p.visited.size}/7 defenders visited; user ${userDistance.toFixed(1)} from catch.`,stop?"good":"bad");
+    setFeedback(`${pick?"INTERCEPTION":stop?"COVERED":"OPEN COMPLETION"} — ${p.target.name} (${p.target.type}). ${p.catchAttempt?(p.catchAttempt.good?"Good timing":"Early release") : p.triangleHeld?"Late release":"No catch attempt"}; ${p.visited.size}/7 defenders visited; user ${userDistance.toFixed(1)} from catch.`,stop?"good":"bad");
     movementDetails.textContent=p.routes.map(r=>`${r.name}/${r.assignment}: ${fullDistance(getDefender(r.assignment),r.position).toFixed(1)}`).join(" · ");
     updateScoreboard(); playSound(stop?perfectSound:wrongSound);
     if(isDrillFinished()) setPauseAwareTimer("next",finishDrill,2200); else setPauseAwareTimer("next",beginNextRound,2200);
+}
+
+function speedForHelp(p) { return p.routes[0].speed * 0.65; }
+function fullTriangle(held) {
+    const p=fullPlay;
+    if (!p || p.done || practicePaused) return;
+    if (p.triangleHeld && !held && p.air && !p.catchAttempt) {
+        const remaining=p.start+p.throwMs+p.flightMs-performance.now();
+        p.catchAttempt={id:currentControlledId,good:remaining>=0 && remaining<=330};
+        movementDetails.textContent=p.catchAttempt.good?"Good release — stay at the catch point!":"Missed timing window.";
+        p.meter.classList.add("hidden");
+    }
+    p.triangleHeld=held;
 }

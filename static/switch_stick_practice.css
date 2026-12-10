@@ -769,3 +769,9 @@ select:disabled {
 .full-field-mode .receiver-layer {z-index:5;}
 .full-field-mode .defender-layer {z-index:6;}
  .full-field-mode .receiver-layer {z-index:8;}
+
+/* VERSION 9: interception timing meter */
+.full-catch-meter { position:absolute; transform:translate(-50%,-50%); width:70px; height:12px; background:#242424; border:1px solid white; border-radius:3px; z-index:30; box-shadow:0 1px 4px #000; }
+.full-catch-meter.hidden {display:none;}
+.full-catch-green {position:absolute; right:0; width:15%; top:0; bottom:0; background:#22c55e;}
+.full-catch-needle {position:absolute; left:0; top:-3px; bottom:-3px; width:3px; background:white; box-shadow:0 0 2px black; transform:translateX(-50%);}
