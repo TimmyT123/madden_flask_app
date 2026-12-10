@@ -1,3 +1,4 @@
+// VERSION 1.5: Universal D-pad stop/settings.
 // WURD Knife Practice DMZ v1.4 (2026-10-20) — faster moving targets and real in-flight lead-throw hit checks.
 // WURD Knife Practice DMZ perspective trainer v20261018-1.0
 // Starting approximations; actual DMZ rates require in-game measurements.
@@ -1711,3 +1712,16 @@ renderWorldOffset();
 updateScoreboard();
 updateInputHelp();
 
+
+window.addEventListener("wurd:practice-stop", () => {
+    ++startSequenceId; gameRunning=false; drillComplete=true; practicePaused=false; roundLocked=true;
+    clearAllTimers(); stopAnimationLoop(); clearTarget(); pendingKnifeFlight=null; pressedKeys.clear();
+    for(const voice of activeFootstepVoices) { try { voice.stop?.(); } catch {} }
+    knifeLayer.innerHTML=""; countdown.classList.add("hidden"); hideHitMarker(); updateKnifeReady(true);
+    startBtn.disabled=false; startBtn.textContent="Start Practice"; gameArea.classList.add("hidden");
+});
+
+// Load shared controls if the template has not already included them.
+if (!window.WurdPracticeControls && !document.querySelector('script[src*="practice_controls.js"]')) {
+    const shared = document.createElement("script"); shared.src = "/static/practice_controls.js"; document.head.appendChild(shared);
+}

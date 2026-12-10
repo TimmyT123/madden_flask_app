@@ -1,3 +1,4 @@
+// VERSION 51: Universal D-pad; pre-snap cut depth moved to L3/R3.
 // VERSION 50: Persistent pass-meter speed selector; original v48 catch timing restored.
 // VERSION 48: 10–15 yd catch starts 3% left; adjustment fades to zero by 20 yd.
 // VERSION 47: ≤100 ms short/medium reaction goal; red-start penalty follows displayed reaction reading.
@@ -67,8 +68,8 @@
         L1: 4,
         R1: 5,
         L2: 6,
-        DPAD_LEFT: 14,
-        DPAD_RIGHT: 15
+        CUT_SHORTER: 10,
+        CUT_LONGER: 11
     };
 
     const BUTTON_LABELS = {
@@ -336,7 +337,7 @@
             : ` • cut at ${state.routeCutYards} yds`;
 
         setInstruction(
-            `${state.routeType.toUpperCase()}${cutText}. L1/R1 changes route • D-pad Left/Right changes cut • X hikes.`
+            `${state.routeType.toUpperCase()}${cutText}. L1/R1 changes route • L3/R3 changes cut • X hikes.`
         );
     }
 
@@ -474,7 +475,7 @@
             state.rep = createOffenseRep();
             const routeName = state.rep.routeType.toUpperCase();
             const cutText = state.rep.routeType === "go" ? "" : ` • cut at ${state.rep.routeCutYards} yds`;
-            setInstruction(`${routeName}${cutText}. L1/R1 = route • D-pad Left/Right = cut • X = hike.`);
+            setInstruction(`${routeName}${cutText}. L1/R1 = route • L3/R3 = cut • X = hike.`);
         } else {
             state.rep = createDefenseRep();
             setInstruction("Read the pass. Press Circle to click on at the right time.");
@@ -946,11 +947,11 @@
                     cyclePreSnapRoute(rep, 1);
                 }
 
-                if (pressed(input, "DPAD_LEFT")) {
+                if (pressed(input, "CUT_SHORTER")) {
                     changePreSnapCut(rep, -1);
                 }
 
-                if (pressed(input, "DPAD_RIGHT")) {
+                if (pressed(input, "CUT_LONGER")) {
                     changePreSnapCut(rep, 1);
                 }
 
@@ -3058,4 +3059,14 @@
 
     resetDrill();
     requestAnimationFrame(loop);
+    window.addEventListener("wurd:practice-stop", () => {
+        state.running=false; state.paused=false; state.pauseStartedAt=0; state.phase="idle"; state.rep=null; state.nextRepAt=0;
+        state.keysDown.clear(); state.keyboardButtons.clear(); state.keyboardPressed.clear(); state.keyboardReleased.clear();
+        setInstruction("Stopped. Change settings or press D-pad Up to restart."); setTiming("");
+    });
 })();
+
+// Load shared controls if the template has not already included them.
+if (!window.WurdPracticeControls && !document.querySelector('script[src*="practice_controls.js"]')) {
+    const shared = document.createElement("script"); shared.src = "/static/practice_controls.js"; document.head.appendChild(shared);
+}

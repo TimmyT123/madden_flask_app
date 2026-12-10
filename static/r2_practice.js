@@ -1,3 +1,4 @@
+// VERSION 0.4: Universal D-pad support.
 // HB Vision + Moves 3D v0.3 | 2026-10-26
 // Drop-in replacement for WURD r2_practice.js; HTML page uses /r2-practice.
 'use strict';
@@ -18,9 +19,9 @@
  const diff=()=>({rookie:.7,pro:1,allpro:1.3,allmadden:1.65})[ui.speed.value]||1;
  function setStatus(s){ui.status.textContent=s}
  function updateUI(){ui.score.textContent=state.points;ui.attempts.textContent=state.attempts;ui.accuracy.textContent=state.attempts?Math.round(state.correct/state.attempts*100)+'%':'—';ui.combo.textContent=state.combo;ui.stage.textContent=state.phase;ui.r2.textContent=state.r2?'R2 HELD':'R2 RELEASED';ui.r2.classList.toggle('warn',state.r2&&state.progress<.51&&state.running&&!state.responded)}
- function start(){state.running=true;state.paused=false;state.prev=performance.now();state.attempts=0;state.correct=0;state.combo=0;state.points=0;state.keys.clear();newRep();ui.start.textContent='Restart session';ui.pause.textContent='Pause';}
+ function start(){window.WurdPracticeControls?.setPaused(false);state.running=true;state.paused=false;state.prev=performance.now();state.attempts=0;state.correct=0;state.combo=0;state.points=0;state.keys.clear();newRep();ui.start.textContent='Restart session';ui.pause.textContent='Pause';}
  function newRep(){state.progress=0;state.x=0;state.velocity=0;state.speed=0;state.responded=false;state.result='';state.moveAt=0;state.moveName='';state.r2Early=false;state.r2Ever=false;state.freeze=0;state.scenario=ui.drill.value==='mixed'?rand(drills):drills.find(d=>d.type===ui.drill.value)||rand(drills);state.phase='READ THE DEFENDER';ui.read.textContent='Watch the defender’s angle. Identify the opening.';ui.hint.textContent='Press the lane first. Avoid R2 until there is space.';ui.tips.textContent='Read the defender, choose a move only when needed.';setStatus('RUNNING — Read the defense');updateUI()}
- function pause(){if(!state.running)return;state.paused=!state.paused;ui.pause.textContent=state.paused?'Resume':'Pause';state.prev=performance.now();setStatus(state.paused?'PAUSED':'RUNNING')}
+ function pause(){if(window.WurdPracticeControls){window.WurdPracticeControls.setPaused(!state.paused);return;}if(!state.running)return;state.paused=!state.paused;ui.pause.textContent=state.paused?'Resume':'Pause';state.prev=performance.now();setStatus(state.paused?'PAUSED':'RUNNING')}
  function grading(move){if(!state.running||state.paused||state.responded)return;
  const s=state.scenario; const inWindow=state.progress>.49&&state.progress<.87;let good=move===s.move&&inWindow;
  state.responded=true;state.moveName=move;state.moveAt=performance.now();state.attempts++;
@@ -30,7 +31,7 @@
  function displayMove(m){return ({'juke-left':'RS ←','juke-right':'RS →','spin':'○','truck':'RS ↑','stiff':'✕','deadleg':'RS ↓','none':'R2 burst'})[m]||m}
  let audio;function tone(hz){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=hz;o.type=hz<300?'sawtooth':'sine';g.gain.setValueAtTime(.035,audio.currentTime);g.gain.exponentialRampToValueAtTime(.0001,audio.currentTime+.17);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+.18)}catch(_){}}
  function r2Set(v){if(v&&!state.r2&&state.running&&!state.paused){if(state.progress<.50&&!state.responded){state.r2Early=true;ui.hint.textContent='EARLY R2 — wait for the crease before accelerating.'}if(state.scenario&&state.scenario.move==='none'&&state.progress>.51&&state.progress<.87)grading('none');state.r2Ever=true}state.r2=v;}
- function step(dt){const pad=state.activePad;let steer=0;if(state.keys.has('arrowleft')||state.keys.has('a'))steer-=1;if(state.keys.has('arrowright')||state.keys.has('d'))steer+=1;if(pad&&pad.axes)steer+=Math.abs(pad.axes[0]||0)>.15?pad.axes[0]:0;
+ function step(dt){if(!state.running||state.paused)return;const pad=state.activePad;let steer=0;if(state.keys.has('arrowleft')||state.keys.has('a'))steer-=1;if(state.keys.has('arrowright')||state.keys.has('d'))steer+=1;if(pad&&pad.axes)steer+=Math.abs(pad.axes[0]||0)>.15?pad.axes[0]:0;
  state.velocity+=(clamp(steer,-1,1)*6-state.velocity*4)*dt;state.x=clamp(state.x+state.velocity*dt,-7.6,7.6);
  if(!state.running||state.paused)return;if(state.freeze>0){state.freeze-=dt;if(state.freeze<=0)newRep();return}
  const fast=state.r2?1.25:1;state.progress+=dt*(.25*diff())*fast;state.progress=clamp(state.progress,0,1.1);
@@ -68,7 +69,7 @@
  function frame(now){const dt=clamp((now-state.prev)/1000||0,0,.055);state.prev=now;const gamepads=navigator.getGamepads?.()||[];state.activePad=Array.from(gamepads).find(p=>p&&p.connected)||null;
  if(state.activePad){const p=state.activePad;const down=i=>!!p.buttons[i]?.pressed;const pressed=i=>down(i)&&!state.lastBtn[i];const rx=p.axes[2]||0,ry=p.axes[3]||0;const last=state.lastRight;
  if(rx<-.7&&last.x>=-.65)grading('juke-left');if(rx>.7&&last.x<=.65)grading('juke-right');if(ry<-.7&&last.y>=-.65)grading('truck');if(ry>.7&&last.y<=.65)grading('deadleg');if(pressed(1))grading('spin');if(pressed(0))grading('stiff');
- if(pressed(9))state.running?pause():start();if(pressed(12)&&state.running&&state.paused)newRep();r2Set(down(7)||p.buttons[7]?.value>.35||state.keys.has('shift'));
+ if(pressed(9))state.running?pause():start();r2Set(down(7)||p.buttons[7]?.value>.35||state.keys.has('shift'));
  state.lastBtn=p.buttons.map(b=>b.pressed);state.lastRight={x:rx,y:ry};ui.control.textContent=p.id.slice(0,39)}else {r2Set(state.keys.has('shift'));ui.control.textContent='Keyboard / touch (controller not connected)';state.lastBtn=[];state.lastRight={x:0,y:0}}
  step(dt);draw();requestAnimationFrame(frame)}
  function resize(){const r=canvas.getBoundingClientRect();canvas.width=Math.max(620,Math.floor(r.width*devicePixelRatio));canvas.height=Math.max(480,Math.floor(r.height*devicePixelRatio))}
@@ -76,8 +77,16 @@
  const keyMap={'q':'juke-left','e':'juke-right','c':'spin','f':'stiff','w':'truck','s':'deadleg'};
  window.addEventListener('keydown',e=>{const k=e.key.toLowerCase();if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(k))e.preventDefault();if(!state.keys.has(k)){if(keyMap[k])grading(keyMap[k]);if(k==='enter')state.running?pause():start();}state.keys.add(k)});
  window.addEventListener('keyup',e=>state.keys.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>{state.keys.clear();r2Set(false)});
- ui.start.addEventListener('click',start);ui.pause.addEventListener('click',pause);ui.reset.addEventListener('click',()=>{state.running=false;state.paused=false;state.scenario=null;state.phase='Ready';state.points=state.correct=state.attempts=state.combo=0;setStatus('Ready');updateUI()});
+ ui.start.addEventListener('click',start);ui.pause.addEventListener('click',pause);ui.reset.addEventListener('click',()=>{window.WurdPracticeControls?.setPaused(false);state.running=false;state.paused=false;state.scenario=null;state.phase='Ready';state.points=state.correct=state.attempts=state.combo=0;setStatus('Ready');updateUI()});
  for(const [move,label] of [['juke-left','Juke ←'],['juke-right','Juke →'],['spin','Spin ○'],['truck','Truck ↑'],['stiff','Stiff ✕'],['deadleg','Dead leg ↓']]){let b=document.createElement('button');b.textContent=label;b.type='button';b.addEventListener('click',()=>grading(move));ui.buttons.appendChild(b)}
  const burst=$('burst');burst.addEventListener('pointerdown',e=>{e.preventDefault();state.keys.add('shift')});for(let t of ['pointerup','pointercancel','pointerleave'])burst.addEventListener(t,()=>state.keys.delete('shift'));
  resize();updateUI();requestAnimationFrame(frame);
+ window.addEventListener("wurd:practice-start",()=>{window.WurdPracticeControls?.setPaused(false);start();});
+ window.addEventListener("wurd:practice-pause",e=>{if(!state.running){window.WurdPracticeControls?.setPaused(false);return;}state.paused=Boolean(e.detail?.paused);state.keys.clear();state.prev=performance.now();ui.pause.textContent=state.paused?'Resume':'Pause';setStatus(state.paused?'PAUSED':'RUNNING');});
+ window.addEventListener("wurd:practice-stop",()=>{state.running=false;state.paused=false;state.keys.clear();state.r2=false;state.scenario=null;state.phase='Ready';state.freeze=0;ui.start.textContent='Start session';ui.pause.textContent='Pause';setStatus('Stopped — change settings');updateUI();});
 })();
+
+// Load shared controls if the template has not already included them.
+if (!window.WurdPracticeControls && !document.querySelector('script[src*="practice_controls.js"]')) {
+    const shared = document.createElement("script"); shared.src = "/static/practice_controls.js"; document.head.appendChild(shared);
+}

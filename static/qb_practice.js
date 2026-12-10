@@ -1,3 +1,4 @@
+// VERSION 4: Universal D-pad stop/settings.
 // WURD QB Passing Practice v3 — randomized bullet / touch / lob passes
 // Mobile refresh-rate fix: moving meter now uses elapsed time instead of movement-per-frame.
 // Modified section: animation/gameLoop timing (originally around lines 304-337).
@@ -747,3 +748,16 @@ window.addEventListener("gamepaddisconnected", function() {
 
 modeSelect.addEventListener("change", updateTempoDisplay);
 updateTempoDisplay();
+
+window.addEventListener("wurd:practice-stop", () => {
+    ++startSequenceId; gameRunning=false; drillComplete=true; practicePaused=false; lineMoving=false; roundLocked=true;
+    stopTempo(); clearTimeout(nextRoundTimerId); nextRoundTimerId=null;
+    if(animationId !== null) cancelAnimationFrame(animationId); animationId=null;
+    pressedCorrectButton=false; startBtn.disabled=false; startBtn.textContent="Start Practice";
+    gameArea.classList.add("hidden");
+});
+
+// Load shared controls if the template has not already included them.
+if (!window.WurdPracticeControls && !document.querySelector('script[src*="practice_controls.js"]')) {
+    const shared = document.createElement("script"); shared.src = "/static/practice_controls.js"; document.head.appendChild(shared);
+}

@@ -1,3 +1,4 @@
+// VERSION 10: Universal D-pad stop/settings.
 // VERSION 9: Looser coverage, projected catch switching and hold/release interception timing.
 // VERSION 8: Full-field coverage drill with five routes, repeat switching and airborne ball.
 // VERSION 7: Live defender movement throughout routes; live-position Switch Stick targeting.
@@ -2195,4 +2196,16 @@ function fullTriangle(held) {
         p.meter.classList.add("hidden");
     }
     p.triangleHeld=held;
+}
+
+window.addEventListener("wurd:practice-stop", () => {
+    ++startSequenceId; gameRunning=false; drillComplete=true; practicePaused=false; roundLocked=true;
+    clearAllTimers(); stopAnimationLoop(); clearRouteVisuals(); hideFlickArrow();
+    pressedMovementKeys.clear(); leftStickVector={x:0,y:0}; startBtn.disabled=false; startBtn.textContent="Start Practice";
+    gameArea.classList.add("hidden");
+});
+
+// Load shared controls if the template has not already included them.
+if (!window.WurdPracticeControls && !document.querySelector('script[src*="practice_controls.js"]')) {
+    const shared = document.createElement("script"); shared.src = "/static/practice_controls.js"; document.head.appendChild(shared);
 }
