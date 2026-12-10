@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Controller-only interface update 2026-12-10 -->
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -25,7 +26,7 @@
         <label for="modeSelect">Input:</label>
         <select id="modeSelect">
             <option value="controller_ps5" selected>PS5 Controller</option>
-            <option value="keyboard">Keyboard Test</option>
+
         </select>
 
         <label for="drillTypeSelect">Drill:</label>
@@ -83,9 +84,7 @@
         <div id="r1Status" class="status-box">R1: ready</div>
     </div>
 
-    <div id="keyboardHelp" class="keyboard-help hidden">
-        <strong>Keyboard test:</strong> Aim with W/A/S/D or the arrow keys. Throw with Space or R.
-    </div>
+    <div id="keyboardHelp" hidden style="display:none!important" aria-hidden="true"></div>
 
     <main id="gameArea" class="game-area hidden">
         <div class="scoreboard">

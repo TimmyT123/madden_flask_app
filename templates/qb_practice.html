@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Controller-only interface update 2026-12-10 -->
 <html>
 <head>
     <title>WURD QB Passing Practice</title>
@@ -13,7 +14,7 @@
 
     <p class="intro">
         For best results, connect your PS5 or Xbox controller to your laptop/PC.
-        Keyboard mode is available, but controller mode is recommended for real Madden muscle memory.
+        Use your controller to develop real Madden muscle memory.
     </p>
 
     <div class="settings">
@@ -21,8 +22,8 @@
         <select id="modeSelect">
             <option value="controller_ps5" selected>PS5 Controller</option>
             <option value="controller_xbox">Xbox Controller</option>
-            <option value="keyboard_ps5">PC Keyboard - PS5 Icons</option>
-            <option value="keyboard_xbox">PC Keyboard - Xbox Icons</option>
+
+
         </select>
 
         <label>Line Speed:</label>
@@ -45,17 +46,8 @@
         <button id="startBtn">Start Practice</button>
 
         <div id="tempoDisplay">
-            Tempo: 1500ms | L1 slower | R1 faster
+            Tempo: 1200ms | L2 slower | R2 faster
         </div>
-    </div>
-
-    <div class="keyboard-help">
-        <h3>Keyboard Controls</h3>
-        <p>Triangle/Y = W</p>
-        <p>Square/X = A</p>
-        <p>X/A = S</p>
-        <p>Circle/B = D</p>
-        <p>R1/RB = E</p>
     </div>
 
     <div id="gameArea" class="game-area hidden">

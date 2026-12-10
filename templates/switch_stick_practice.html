@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Controller-only interface update 2026-12-10 -->
 <!-- VERSION 9: Full-field catch timing -->
 <!-- VERSION 8: Full-field coverage -->
 <html lang="en">
@@ -25,7 +26,7 @@
         <select id="modeSelect">
             <option value="controller_ps5" selected>PS5 Controller</option>
             <option value="controller_xbox">Xbox Controller</option>
-            <option value="keyboard">PC Keyboard Test</option>
+
         </select>
 
         <label for="drillTypeSelect">Drill Type:</label>
@@ -71,13 +72,6 @@
         <div id="controllerStatus" class="controller-status">Waiting for controller...</div>
         <div id="stickStatus" class="stick-status">Right stick: centered</div>
         <div id="leftStickStatus" class="stick-status">Left stick: centered</div>
-    </div>
-
-    <div class="keyboard-help">
-        <h3>Keyboard Test Controls</h3>
-        <p>Right-stick flick: Arrows, Q/E, and Z/C</p>
-        <p>Left-stick movement after switching: W/A/S/D</p>
-        <p>Full-field / Pass Switch Reaction: O = ○ switch, T = △ interception</p>
     </div>
 
     <div id="gameArea" class="game-area hidden">
