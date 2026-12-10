@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- VERSION 8: Full-field coverage -->
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -28,16 +29,18 @@
 
         <label for="drillTypeSelect">Drill Type:</label>
         <select id="drillTypeSelect">
-            <option value="switch_and_cover" selected>Switch and Cover</option>
+            <option value="full_field" selected>Full-Field Coverage</option>
+            <option value="switch_and_cover">Switch and Cover</option>
             <option value="pass_switch_reaction">Pass Switch Reaction (○ / △)</option>
             <option value="route_reaction">Route Reaction</option>
             <option value="target_recognition">Highlighted Target</option>
         </select>
 
+        <span id="fullSettings"><label for="fullAssist">Coverage:</label> <select id="fullAssist"><option value="auto">Automatic teammates</option><option value="manual">Manual only</option></select></span>
         <label for="routeSpeedSelect">Route Speed:</label>
         <select id="routeSpeedSelect">
-            <option value="1400">Slow</option>
-            <option value="1050" selected>Normal</option>
+            <option value="1400" selected>Slow</option>
+            <option value="1050">Normal</option>
             <option value="800">Fast</option>
             <option value="650">Very Fast</option>
         </select>
@@ -73,7 +76,7 @@
         <h3>Keyboard Test Controls</h3>
         <p>Right-stick flick: Arrows, Q/E, and Z/C</p>
         <p>Left-stick movement after switching: W/A/S/D</p>
-        <p>Pass Switch Reaction: O = ○ switch, T = △ interception</p>
+        <p>Full-field / Pass Switch Reaction: O = ○ switch, T = △ interception</p>
     </div>
 
     <div id="gameArea" class="game-area hidden">

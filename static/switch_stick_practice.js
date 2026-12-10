@@ -1,3 +1,4 @@
+// VERSION 8: Full-field coverage drill with five routes, repeat switching and airborne ball.
 // VERSION 7: Live defender movement throughout routes; live-position Switch Stick targeting.
 "use strict";
 
@@ -5,6 +6,8 @@
 
 // WURD Switch Stick Practice - Pass Switch Reaction update 2026-10-03
 
+let fullPlay = null;
+const fullMode = () => drillType === "full_field";
 const modeSelect = document.getElementById("modeSelect");
 const drillTypeSelect = document.getElementById("drillTypeSelect");
 const routeSpeedSelect = document.getElementById("routeSpeedSelect");
@@ -196,6 +199,7 @@ window.addEventListener("wurd:practice-pause", event => {
 
     // Route animation, pass arrival, and reaction measurements all use
     // absolute timestamps. Move them forward by the paused duration.
+    if (fullPlay && pausedFor > 0) fullPlay.start += pausedFor;
     if (activeRoute && pausedFor > 0) {
         activeRoute.startedAt += pausedFor;
 
@@ -248,6 +252,7 @@ document.addEventListener("keydown", function(event) {
 
     if (event.repeat) return;
 
+    if (fullMode() && event.key.toLowerCase() === "o") { event.preventDefault(); fullCircle(); return; }
     if (drillType === "pass_switch_reaction") {
         const key = event.key.toLowerCase();
         if (key === "o") { event.preventDefault(); handlePassReactionCircle(); return; }
@@ -479,6 +484,7 @@ function beginNextRound() {
     updateLeftStickMonitor(0, 0);
     hideCoverHud();
 
+    if (fullMode()) { beginFullPlay(); return; }
     if (drillType === "pass_switch_reaction") {
         beginPassSwitchReactionRound();
         return;
@@ -575,7 +581,8 @@ function startAnimationLoop() {
 
         checkControllerInput();
         updateControlledMovement(deltaMs);
-        updateRouteAnimation(timestamp);
+        if (fullMode()) updateFullPlay(timestamp, deltaMs);
+        else updateRouteAnimation(timestamp);
         updatePassSwitchReaction(timestamp);
         updateCoverHud(timestamp);
         animationId = requestAnimationFrame(loop);
@@ -686,6 +693,7 @@ function checkControllerInput() {
     const squarePressed = Boolean(gamepad.buttons[PS_SQUARE_BUTTON_INDEX]?.pressed);
     const trianglePressed = Boolean(gamepad.buttons[PS_TRIANGLE_BUTTON_INDEX]?.pressed);
 
+    if (fullMode() && circlePressed && !lastCirclePressed) fullCircle();
     if (drillType === "pass_switch_reaction") {
         if (circlePressed && !lastCirclePressed) handlePassReactionCircle();
         if (trianglePressed && !lastTrianglePressed) handlePassReactionFinish("play_ball");
@@ -772,6 +780,7 @@ function getActiveGamepad() {
 }
 
 function processFlick(rawX, rawY) {
+    if (fullMode()) { fullFlick(rawX, rawY); return; }
     if (
         practicePaused ||
         !gameRunning ||
@@ -1205,6 +1214,8 @@ function createRouteVisuals(route) {
 }
 
 function clearRouteVisuals() {
+    fullPlay = null;
+    document.getElementById("footballField").classList.remove("full-field-mode");
     receiverLayer.innerHTML = "";
     routeTrail.setAttribute("points", "");
     receiverElement = null;
@@ -1285,6 +1296,7 @@ function getKeyboardMovementVector() {
 }
 
 function canMoveControlledDefender() {
+    if (fullMode()) return gameRunning && !practicePaused && !drillComplete && !!fullPlay && !fullPlay.done;
     if (!gameRunning || practicePaused || drillComplete || coverResolved || !activeRoute || activeRoute.frozen) return false;
     if (drillType === "pass_switch_reaction") return ["route", "throw", "play_ball"].includes(passReactionPhase);
     return drillType === "switch_and_cover" || drillType === "route_reaction";
@@ -1765,7 +1777,7 @@ function updateStickMonitor(x, y) {
 }
 
 function updateScoreboard() {
-    const coverMode = drillType === "switch_and_cover";
+    const coverMode = drillType === "switch_and_cover" || fullMode();
     const passReactionMode = drillType === "pass_switch_reaction";
 
     scoreLabel.textContent = passReactionMode ? "Stops" : (coverMode ? "Stops" : "Correct");
@@ -1773,6 +1785,7 @@ function updateScoreboard() {
     switchScoreItem.classList.toggle("hidden", !(coverMode || passReactionMode));
 
     scoreEl.textContent = score;
+    switchScoreItem.firstChild.textContent = fullMode() ? "Switches: " : "Correct Switches: ";
     switchCorrectEl.textContent = switchCorrectCount;
     attemptsEl.textContent = attempts;
     streakEl.textContent = streak;
@@ -1977,7 +1990,7 @@ function updateModeHelp() {
 function updateDrillTypeHelp() {
     const selectedType = drillTypeSelect.value;
     const passReactionMode = selectedType === "pass_switch_reaction";
-    const routeMode = selectedType === "route_reaction" || selectedType === "switch_and_cover" || passReactionMode;
+    const routeMode = selectedType === "full_field" || selectedType === "route_reaction" || selectedType === "switch_and_cover" || passReactionMode;
     const coverMode = selectedType === "switch_and_cover";
     routeSpeedSelect.disabled = !routeMode;
 
@@ -1994,6 +2007,8 @@ function updateDrillTypeHelp() {
     leftStickStatus.classList.toggle("hidden", !showLeftStick);
     if (!coverMode) hideCoverHud();
 
+    document.getElementById("fullSettings").classList.toggle("hidden", selectedType !== "full_field");
+    if (selectedType === "full_field") practiceInstructions.textContent = "Read all five routes. Flick repeatedly to switch defenders, steer with the left stick, then use Circle only after the throw.";
     drillType = selectedType;
     updateScoreboard();
 }
@@ -2054,3 +2069,100 @@ updateModeHelp();
 updateDrillTypeHelp();
 updateStickMonitor(0, 0);
 updateLeftStickMonitor(0, 0);
+
+// Full-field coverage: simplified man assignments plus two deep help defenders.
+function fullMarker(cls, text, point) {
+    const el = document.createElement("div");
+    el.className = cls; el.textContent = text;
+    receiverLayer.appendChild(el); fullPlace(el, point); return el;
+}
+function fullPlace(el, p) { el.style.left = p.x + "%"; el.style.top = p.y + "%"; }
+function fullDistance(a,b) { return Math.hypot(a.x-b.x, a.y-b.y); }
+function fullRoutePosition(r, t) {
+    const d = Math.max(0,t) * r.speed;
+    const a = fullDistance(r.points[0],r.points[1]);
+    const b = fullDistance(r.points[1],r.points[2]);
+    if (d < a) return interpolatePoint(r.points[0],r.points[1],d/a);
+    return interpolatePoint(r.points[1],r.points[2],clamp((d-a)/Math.max(b,1),0,1));
+}
+function beginFullPlay() {
+    currentControlledId = "MLB";
+    const speed = 8 * 1050 / routeSpeedMs;
+    const starts = [["WR1",13,70,"LCB"],["WR2",87,70,"RCB"],["WR3",30,70,"NICKEL"],["TE",68,70,"OLB"],["HB",53,81,"MLB"]];
+    const types = ["Streak","Post","Corner","Out","In"].sort(() => Math.random()-.5);
+    const routes = starts.map(([name,x,y,assignment],i) => {
+        const type = types[i]; const inward = x < 50 ? 1 : -1;
+        const mid = {x,y:y-(name === "HB" ? 18 : 16)};
+        const end = {x:clamp(x+({Streak:0,Post:20,Corner:-16,Out:-19,In:24}[type])*inward,5,95), y: type === "Streak" ? 10 : type === "Post" || type === "Corner" ? 15 : mid.y};
+        const r = {name,assignment,type,points:[{x,y},mid,end],speed,position:{x,y}};
+        r.el = fullMarker("receiver full-receiver",name,r.position); return r;
+    });
+    document.getElementById("footballField").classList.add("full-field-mode");
+    const qb = {x:46,y:78}; fullMarker("full-qb","QB",qb);
+    const ball = fullMarker("full-ball","",qb);
+    defenderPositions = {LCB:{x:13,y:62},RCB:{x:87,y:62},NICKEL:{x:30,y:60},OLB:{x:68,y:61},MLB:{x:50,y:65},FS:{x:34,y:31},SS:{x:70,y:31}};
+    fullPlay = {start:performance.now(),routes,qb,ball,throwMs:randomBetween(6500,8500)*routeSpeedMs/1050,flightMs:2200,assist:document.getElementById("fullAssist").value,done:false,air:false,visited:new Set(["MLB"])};
+    roundLocked = false; coverResolved = false; renderDefenders(); showCoverHud();
+    setFeedback("SNAP — read all five routes and switch freely.","info");
+    flickDetails.textContent = "Right stick: switch repeatedly before the throw.";
+    movementDetails.textContent = "Left stick: position your defender. Stay between the receiver and the deep field.";
+}
+function fullFlick(x,y) {
+    if (!fullPlay || fullPlay.done || fullPlay.air || practicePaused || roundLocked) return;
+    const chosen = chooseDefenderFromDirection(x,y);
+    if (!chosen || chosen.angleDifference > 65) return;
+    currentControlledId = chosen.id; fullPlay.visited.add(chosen.id); switchCorrectCount++;
+    renderDefenders(); updateScoreboard();
+}
+function fullCircle() {
+    const p = fullPlay;
+    if (!p || !p.air || p.done || practicePaused) return;
+    const closest = defenders.map(d=>getDefender(d.id)).sort((a,b)=>fullDistance(a,p.ballPosition)-fullDistance(b,p.ballPosition))[0];
+    if (closest.id !== currentControlledId) {
+        currentControlledId = closest.id; switchCorrectCount++; renderDefenders();
+        if (!p.circleMeasured) { totalReactionMs += Math.max(0,performance.now()-p.start-p.throwMs); measuredReactionCount++; p.circleMeasured=true; }
+        updateScoreboard();
+    }
+    flickDetails.textContent = "Circle: closest to the live ball — " + closest.role;
+}
+function updateFullPlay(now,dt) {
+    const p=fullPlay; if (!p || p.done) return;
+    const elapsed=Math.max(0,now-p.start);
+    for (const r of p.routes) { r.position=fullRoutePosition(r,elapsed/1000); fullPlace(r.el,r.position); }
+    if (p.assist === "auto") {
+        for (const base of defenders) {
+            if (base.id === currentControlledId) continue;
+            const d=getDefender(base.id), r=p.routes.find(r=>r.assignment===base.id);
+            let goal=r?{x:r.position.x,y:Math.max(9,r.position.y-3)}:{x:base.id==="FS"?32:70,y:Math.max(10,Math.min(31,...p.routes.filter(r=>base.id==="FS"?r.position.x<50:r.position.x>=50).map(r=>r.position.y-6)))};
+            const dist=fullDistance(d,goal), step=Math.min(dist,9*dt/1000);
+            if(dist>0) defenderPositions[base.id]=interpolatePoint(d,goal,step/dist);
+            updateDefenderElementPosition(base.id);
+        }
+    }
+    if (!p.air && elapsed>=p.throwMs) {
+        p.air=true; roundLocked=true;
+        // Prefer an open receiver, with some randomness so the throw remains unpredictable.
+        const openness=r=>Math.min(...defenders.map(d=>fullDistance(getDefender(d.id),r.position)));
+        p.target=p.routes.map(r=>({r,score:openness(r)+Math.random()*12})).sort((a,b)=>b.score-a.score)[0].r;
+        p.catchPoint=fullRoutePosition(p.target,(p.throwMs+p.flightMs)/1000);
+        p.ballPosition={...p.qb};
+        setFeedback("BALL OUT — Circle switches; right stick locked!","info");
+        flickDetails.textContent="Use Circle if another defender is closer to the ball.";
+    }
+    const remaining=p.air?p.throwMs+p.flightMs-elapsed:p.throwMs-elapsed;
+    coverPhaseLabel.textContent=p.air?"BALL IN AIR — Circle only":"ROUTES LIVE — Right stick switching";
+    passTime.textContent=(Math.max(0,remaining)/1000).toFixed(1)+" s";
+    passMeterFill.style.width=clamp(remaining/(p.air?p.flightMs:p.throwMs)*100,0,100)+"%";
+    if (!p.air) return;
+    p.ballPosition=interpolatePoint(p.qb,p.catchPoint,clamp((elapsed-p.throwMs)/p.flightMs,0,1)); fullPlace(p.ball,p.ballPosition);
+    if (elapsed < p.throwMs+p.flightMs) return;
+    p.done=true; coverResolved=true; roundLocked=true;
+    const nearest=Math.min(...defenders.map(d=>fullDistance(getDefender(d.id),p.catchPoint)));
+    const userDistance=fullDistance(getDefender(currentControlledId),p.catchPoint);
+    const stop=nearest<=COVERAGE_RADIUS;
+    attempts++; if(stop){score++;streak++;bestStreak=Math.max(bestStreak,streak);}else streak=0;
+    setFeedback(`${stop?"COVERED":"OPEN COMPLETION"} — ${p.target.name} (${p.target.type}). ${p.visited.size}/7 defenders visited; user ${userDistance.toFixed(1)} from catch.`,stop?"good":"bad");
+    movementDetails.textContent=p.routes.map(r=>`${r.name}/${r.assignment}: ${fullDistance(getDefender(r.assignment),r.position).toFixed(1)}`).join(" · ");
+    updateScoreboard(); playSound(stop?perfectSound:wrongSound);
+    if(isDrillFinished()) setPauseAwareTimer("next",finishDrill,2200); else setPauseAwareTimer("next",beginNextRound,2200);
+}

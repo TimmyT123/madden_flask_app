@@ -759,3 +759,13 @@ select:disabled {
         font-size: 14px;
     }
 }
+
+/* VERSION 8: Full-field coverage */
+.full-field-mode .defender, .full-field-mode .receiver {width:clamp(27px,4.5vw,40px);height:clamp(27px,4.5vw,40px);font-size:11px;border-width:3px;}
+.full-field-mode .defender::after,.full-field-mode .receiver::after {display:none;}
+.full-qb,.full-ball {position:absolute;transform:translate(-50%,-50%);border-radius:50%;display:grid;place-items:center;}
+.full-qb {width:32px;height:32px;background:#991b1b;border:2px solid white;color:white;font-size:11px;font-weight:bold;}
+.full-ball {width:19px;height:12px;background:#a65a26;border:2px solid white;z-index:20;box-shadow:0 0 6px #fff;}
+.full-field-mode .receiver-layer {z-index:5;}
+.full-field-mode .defender-layer {z-index:6;}
+ .full-field-mode .receiver-layer {z-index:8;}
