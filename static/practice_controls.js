@@ -1,3 +1,4 @@
+// VERSION 4: Ignore D-pad commands while feedback dialog is open.
 // VERSION 3: Direct WURD home navigation and immediate settings scroll.
 (() => {
     "use strict";
@@ -161,6 +162,7 @@
         requestAnimationFrame(scrollToSettings);
     }
     function handleNewButtonPress(buttonIndex) {
+        if (document.getElementById("wurd-feedback-dialog")?.open) return;
         if (buttonIndex===12) sendEvent("wurd:practice-start");
         else if (buttonIndex===13) togglePaused();
         else if (buttonIndex===14) { stopCurrent(); window.location.assign("https://wurd-madden.com/"); }

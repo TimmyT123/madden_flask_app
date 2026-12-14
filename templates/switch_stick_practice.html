@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Feedback integration VERSION 1.0 -->
 <!-- Controller-only interface update 2026-12-10 -->
 <!-- VERSION 9: Full-field catch timing -->
 <!-- VERSION 8: Full-field coverage -->
@@ -9,8 +10,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
 
     <link rel="stylesheet" href="{{ url_for('static', filename='switch_stick_practice.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='practice_feedback.css') }}">
 </head>
-<body>
+<body data-feedback-practice="switch-stick" data-feedback-version="10">
 <div class="container">
     <h1>
         <a href="https://wurd-madden.com/" class="home-btn">Back to WURD</a>
@@ -155,5 +157,6 @@
 
 <script src="{{ url_for('static', filename='practice_controls.js') }}"></script>
 <script src="{{ url_for('static', filename='switch_stick_practice.js') }}"></script>
+<script src="{{ url_for('static', filename='practice_feedback.js') }}"></script>
 </body>
 </html>

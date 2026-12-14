@@ -1,5 +1,6 @@
-# madden_flask_app_v9_5.py
-# Version: 9.8
+# madden_flask_app_v9_9.py
+# Version: 9.9
+# Added shared practice feedback registration.
 # Schedule: display proposal, confirmation and broadcast team attribution.
 # Flyer: validate live team IDs and records; restore home/away from weekly schedule.
 # Modified sections: Corrected default and hardcoded fallback league IDs to active WURD league 1886931.
@@ -5323,6 +5324,11 @@ def flashcards():
 @app.route("/glarry_piano_academy.html")
 def glarry_piano_academy():
     return render_template("/glarry_piano_academy.html")
+
+
+# Practice feedback (separate from league administration).
+from practice_feedback import register_practice_feedback
+register_practice_feedback(app, lambda: bool(KNIFE_PRACTICE_PIN) and _knife_practice_has_access())
 
 
 if __name__ == '__main__':
