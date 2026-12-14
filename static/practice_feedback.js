@@ -1,4 +1,4 @@
-// VERSION 1.0 — shared practice feedback, independent of gameplay engines
+// VERSION 1.1 — isolate feedback keyboard events from legacy practice shortcuts
 (() => {
 'use strict';
 const game=document.body.dataset.feedbackPractice, version=document.body.dataset.feedbackVersion;
@@ -18,6 +18,12 @@ const context=()=>{
 const button=document.createElement('button');button.type='button';button.className='wurd-feedback-button';button.textContent='💬 Feedback / Suggestions';settings.append(button);
 const dialog=document.createElement('dialog');dialog.id='wurd-feedback-dialog';dialog.innerHTML=`<form><h2>Help improve this practice</h2><p>What would make this practice more useful or realistic?</p><label>Feedback type<select name="category"><option value="suggestion">Improvement suggestion</option><option value="bug">Report a bug</option><option value="realism">Gameplay realism</option><option value="feature">New feature request</option><option value="other">Other</option></select></label><label>Your feedback<textarea name="message" required minlength="3" maxlength="2000" rows="5"></textarea></label><label>Discord username (optional)<input name="discord" maxlength="100" autocomplete="off" placeholder="Your Discord username"></label><label class="wf-check"><input type="checkbox" name="contact"> You may contact me on Discord about this feedback.</label><label hidden>Website<input name="website" tabindex="-1" autocomplete="off"></label><p class="wf-note">No account required. Your browser ID, practice settings, controller type and available session details are included. Feedback is stored privately and may be sent to the administrator's private Discord channel.</p><p role="status" class="wf-status"></p><div class="wf-actions"><button type="button" class="wf-close">Close</button><button type="submit">Submit feedback</button></div></form>`;
 document.body.append(dialog);
+// Keep native typing, editing, Tab, Enter and Escape behavior intact.
+// The practice engines listen on document/window in the bubbling phase.
+for (const type of ['keydown', 'keyup', 'keypress']) {
+    dialog.addEventListener(type, event => event.stopPropagation());
+}
+
 const form=dialog.querySelector('form'), status=dialog.querySelector('.wf-status'), submit=form.querySelector('[type=submit]');
 function open(){if(dialog.open)return; lastContext=started?context():(lastContext||context()); window.dispatchEvent(new CustomEvent('wurd:practice-stop'));window.WurdPracticeControls?.setPaused(false);if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});started=0;status.textContent='';dialog.showModal();}
 button.addEventListener('click',open);
