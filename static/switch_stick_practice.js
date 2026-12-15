@@ -1,4 +1,4 @@
-// VERSION 11: Four-second Full-Field pre-snap alignment (Circle + left stick).
+// VERSION 12: Seven-second Full-Field pre-snap alignment (Circle + left stick).
 // VERSION 10: Universal D-pad stop/settings.
 // VERSION 9: Looser coverage, projected catch switching and hold/release interception timing.
 // VERSION 8: Full-field coverage drill with five routes, repeat switching and airborne ball.
@@ -64,7 +64,7 @@ const FLICK_THRESHOLD = 0.72;
 const MIN_DIRECTION_MAGNITUDE = 0.35;
 const LEFT_STICK_DEADZONE = 0.14;
 const DEFENDER_MOVE_SPEED = 18.5;
-const FULL_PRE_SNAP_MS = 4000;
+const FULL_PRE_SNAP_MS = 7000;
 const COVERAGE_RADIUS = 5.5;
 
 const ROUND_FEEDBACK_MS = 1100;
@@ -444,7 +444,7 @@ function startGame() {
     hideCoverHud();
 
     gameArea.classList.remove("hidden");
-    // Full-field starts directly in its interactive four-second alignment phase.
+    // Full-field starts directly in its interactive seven-second alignment phase.
     if (fullMode()) {
         gameRunning = true;
         startBtn.disabled = false;
@@ -2047,7 +2047,7 @@ function updateDrillTypeHelp() {
     if (!coverMode) hideCoverHud();
 
     document.getElementById("fullSettings").classList.toggle("hidden", selectedType !== "full_field");
-    if (selectedType === "full_field") practiceInstructions.textContent = "Before the snap, use Circle + left stick to select defenders; release Circle and move them. After four seconds, read all five routes and switch with the right stick. Once the ball is thrown, Circle selects the closest defender to the catch point. Hold Triangle and release in the green zone.";
+    if (selectedType === "full_field") practiceInstructions.textContent = "Before the snap, use Circle + left stick to select defenders; release Circle and move them. After seven seconds, read all five routes and switch with the right stick. Once the ball is thrown, Circle selects the closest defender to the catch point. Hold Triangle and release in the green zone.";
     drillType = selectedType;
     updateScoreboard();
 }
