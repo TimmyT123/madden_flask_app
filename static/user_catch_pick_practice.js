@@ -1,3 +1,4 @@
+// VERSION 52: Pre-snap cut depth on L2/R2; post-snap L2 precision lead preserved.
 // VERSION 51: Universal D-pad; pre-snap cut depth moved to L3/R3.
 // VERSION 50: Persistent pass-meter speed selector; original v48 catch timing restored.
 // VERSION 48: 10–15 yd catch starts 3% left; adjustment fades to zero by 20 yd.
@@ -68,8 +69,8 @@
         L1: 4,
         R1: 5,
         L2: 6,
-        CUT_SHORTER: 10,
-        CUT_LONGER: 11
+        CUT_SHORTER: 6,
+        CUT_LONGER: 7
     };
 
     const BUTTON_LABELS = {
@@ -337,7 +338,7 @@
             : ` • cut at ${state.routeCutYards} yds`;
 
         setInstruction(
-            `${state.routeType.toUpperCase()}${cutText}. L1/R1 changes route • L3/R3 changes cut • X hikes.`
+            `${state.routeType.toUpperCase()}${cutText}. L1/R1 changes route • L2/R2 changes cut • X hikes.`
         );
     }
 
@@ -475,7 +476,7 @@
             state.rep = createOffenseRep();
             const routeName = state.rep.routeType.toUpperCase();
             const cutText = state.rep.routeType === "go" ? "" : ` • cut at ${state.rep.routeCutYards} yds`;
-            setInstruction(`${routeName}${cutText}. L1/R1 = route • L3/R3 = cut • X = hike.`);
+            setInstruction(`${routeName}${cutText}. L1/R1 = route • L2/R2 = cut • X = hike.`);
         } else {
             state.rep = createDefenseRep();
             setInstruction("Read the pass. Press Circle to click on at the right time.");
@@ -2431,7 +2432,7 @@
 
         ctx.fillStyle = "rgba(255,255,255,.92)";
         ctx.font = "bold 13px Arial";
-        ctx.fillText("L1 / R1 = ROUTE     D-PAD ← / → = CUT     X = HIKE", 500, panelY + 79);
+        ctx.fillText("L1 / R1 = ROUTE     L2 / R2 = CUT     X = HIKE", 500, panelY + 79);
 
         ctx.restore();
     }
