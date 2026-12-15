@@ -1,3 +1,4 @@
+// VERSION 11: Four-second Full-Field pre-snap alignment (Circle + left stick).
 // VERSION 10: Universal D-pad stop/settings.
 // VERSION 9: Looser coverage, projected catch switching and hold/release interception timing.
 // VERSION 8: Full-field coverage drill with five routes, repeat switching and airborne ball.
@@ -63,6 +64,7 @@ const FLICK_THRESHOLD = 0.72;
 const MIN_DIRECTION_MAGNITUDE = 0.35;
 const LEFT_STICK_DEADZONE = 0.14;
 const DEFENDER_MOVE_SPEED = 18.5;
+const FULL_PRE_SNAP_MS = 4000;
 const COVERAGE_RADIUS = 5.5;
 
 const ROUND_FEEDBACK_MS = 1100;
@@ -442,6 +444,16 @@ function startGame() {
     hideCoverHud();
 
     gameArea.classList.remove("hidden");
+    // Full-field starts directly in its interactive four-second alignment phase.
+    if (fullMode()) {
+        gameRunning = true;
+        startBtn.disabled = false;
+        startBtn.textContent = "Restart Practice";
+        logPracticeStart();
+        startAnimationLoop();
+        beginNextRound();
+        return;
+    }
     startBtn.disabled = true;
     startBtn.textContent = "Starting...";
     setFeedback("Starting in 3...", "info");
@@ -698,8 +710,7 @@ function checkControllerInput() {
     const squarePressed = Boolean(gamepad.buttons[PS_SQUARE_BUTTON_INDEX]?.pressed);
     const trianglePressed = Boolean(gamepad.buttons[PS_TRIANGLE_BUTTON_INDEX]?.pressed);
 
-    if (fullMode() && circlePressed && !lastCirclePressed) fullCircle();
-    if (fullMode()) fullTriangle(trianglePressed);
+    // Read the left stick before interpreting a pre-snap Circle press.
     if (drillType === "pass_switch_reaction") {
         if (circlePressed && !lastCirclePressed) handlePassReactionCircle();
         if (trianglePressed && !lastTrianglePressed) handlePassReactionFinish("play_ball");
@@ -708,6 +719,7 @@ function checkControllerInput() {
     }
 
     lastXPressed = xPressed;
+    const previousCirclePressed = lastCirclePressed;
     lastCirclePressed = circlePressed;
     lastSquarePressed = squarePressed;
     lastTrianglePressed = trianglePressed;
@@ -716,6 +728,27 @@ function checkControllerInput() {
     const rawLeftY = gamepad.axes[LEFT_STICK_Y_AXIS] || 0;
     const movementVector = applyRadialDeadzone(rawLeftX, rawLeftY, LEFT_STICK_DEADZONE);
     leftStickVector = canMoveControlledDefender() ? movementVector : { x: 0, y: 0 };
+    if (fullMode()) {
+        const preSnap = fullPlay && !fullPlay.done && performance.now() < fullPlay.start;
+        if (preSnap) {
+            // A held Circle can select once when the stick is directed, even
+            // if Circle was pressed before the stick. Release to select again.
+            if (!circlePressed) fullPlay.preSnapSwitchUsed = false;
+            if (circlePressed && !fullPlay.preSnapSwitchUsed && Math.hypot(movementVector.x, movementVector.y) >= 0.35) {
+                const chosen = chooseDefenderFromDirection(movementVector.x, movementVector.y);
+                if (chosen && chosen.angleDifference <= 65) {
+                    currentControlledId = chosen.id;
+                    fullPlay.preSnapSwitchUsed = true;
+                    renderDefenders();
+                    flickDetails.textContent = "Selected " + chosen.role + " — release Circle, then move with the left stick.";
+                }
+            }
+            if (circlePressed) leftStickVector = { x: 0, y: 0 };
+        } else if (circlePressed && !previousCirclePressed) {
+            fullCircle();
+        }
+        fullTriangle(trianglePressed);
+    }
     updateLeftStickMonitor(leftStickVector.x, leftStickVector.y);
 
     const rawX = gamepad.axes[RIGHT_STICK_X_AXIS] || 0;
@@ -2014,7 +2047,7 @@ function updateDrillTypeHelp() {
     if (!coverMode) hideCoverHud();
 
     document.getElementById("fullSettings").classList.toggle("hidden", selectedType !== "full_field");
-    if (selectedType === "full_field") practiceInstructions.textContent = "Read all five routes. Flick repeatedly to switch defenders, steer with the left stick, then use Circle to switch to the projected catch point. Hold Triangle and release in the green zone.";
+    if (selectedType === "full_field") practiceInstructions.textContent = "Before the snap, use Circle + left stick to select defenders; release Circle and move them. After four seconds, read all five routes and switch with the right stick. Once the ball is thrown, Circle selects the closest defender to the catch point. Hold Triangle and release in the green zone.";
     drillType = selectedType;
     updateScoreboard();
 }
@@ -2110,11 +2143,13 @@ function beginFullPlay() {
     const meter = fullMarker("full-catch-meter hidden","",qb);
     meter.innerHTML = '<span class="full-catch-green"></span><span class="full-catch-needle"></span>';
     defenderPositions = {LCB:{x:13,y:62},RCB:{x:87,y:62},NICKEL:{x:30,y:60},OLB:{x:68,y:61},MLB:{x:50,y:65},FS:{x:34,y:31},SS:{x:70,y:31}};
-    fullPlay = {start:performance.now(),routes,qb,ball,meter,triangleHeld:false,catchAttempt:null,throwMs:randomBetween(6500,8500)*routeSpeedMs/1050,flightMs:2200,assist:document.getElementById("fullAssist").value,done:false,air:false,visited:new Set(["MLB"])};
-    roundLocked = false; coverResolved = false; renderDefenders(); showCoverHud();
-    setFeedback("SNAP — read all five routes and switch freely.","info");
-    flickDetails.textContent = "Right stick: switch repeatedly before the throw.";
-    movementDetails.textContent = "Left stick: position your defender. Stay between the receiver and the deep field.";
+    fullPlay = {start:performance.now()+FULL_PRE_SNAP_MS,snapped:false,preSnapSwitchUsed:false,routes,qb,ball,meter,triangleHeld:false,catchAttempt:null,throwMs:randomBetween(6500,8500)*routeSpeedMs/1050,flightMs:2200,assist:document.getElementById("fullAssist").value,done:false,air:false,visited:new Set(["MLB"])};
+    roundLocked = true; coverResolved = false; renderDefenders(); showCoverHud();
+    setFeedback("PRE-SNAP — adjust your defense before the ball is hiked.","info");
+    flickDetails.textContent = "Hold Circle + aim left stick to select a defender.";
+    movementDetails.textContent = "Release Circle and move with the left stick. Repeat to adjust other defenders.";
+    coverPhaseLabel.textContent = "PRE-SNAP — Circle + left stick";
+    passTime.textContent = "4.0 s";
 }
 function fullFlick(x,y) {
     if (!fullPlay || fullPlay.done || fullPlay.air || practicePaused || roundLocked) return;
@@ -2136,6 +2171,22 @@ function fullCircle() {
 }
 function updateFullPlay(now,dt) {
     const p=fullPlay; if (!p || p.done) return;
+    if (now < p.start) {
+        const remaining = p.start - now;
+        coverPhaseLabel.textContent = "PRE-SNAP — Circle + left stick";
+        passTime.textContent = (remaining/1000).toFixed(1)+" s";
+        passMeterFill.style.width = clamp(remaining/FULL_PRE_SNAP_MS*100,0,100)+"%";
+        return; // Receivers, ball and automatic defenders remain stationary.
+    }
+    if (!p.snapped) {
+        p.snapped = true;
+        p.visited = new Set([currentControlledId]);
+        roundLocked = false;
+        waitingForNeutral = true;
+        setFeedback("SNAP — read all five routes and switch freely.","info");
+        flickDetails.textContent = "Right stick: switch repeatedly before the throw.";
+        movementDetails.textContent = "Left stick: position your defender. Stay between the receiver and the deep field.";
+    }
     const elapsed=Math.max(0,now-p.start);
     for (const r of p.routes) { r.position=fullRoutePosition(r,elapsed/1000); fullPlace(r.el,r.position); }
     if (p.assist === "auto") {
@@ -2188,7 +2239,7 @@ function updateFullPlay(now,dt) {
 function speedForHelp(p) { return p.routes[0].speed * 0.65; }
 function fullTriangle(held) {
     const p=fullPlay;
-    if (!p || p.done || practicePaused) return;
+    if (!p || p.done || practicePaused || !p.snapped) return;
     if (p.triangleHeld && !held && p.air && !p.catchAttempt) {
         const remaining=p.start+p.throwMs+p.flightMs-performance.now();
         p.catchAttempt={id:currentControlledId,good:remaining>=0 && remaining<=330};
