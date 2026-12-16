@@ -1,5 +1,6 @@
-# madden_flask_app_v9_9.py
-# Version: 9.9
+# madden_flask_app_v9_10.py
+# Version: 9.10
+# Anthem: gate homepage player by the live export, before historical navigation overrides.
 # Added shared practice feedback registration.
 # Schedule: display proposal, confirmation and broadcast team attribution.
 # Flyer: validate live team IDs and records; restore home/away from weekly schedule.
@@ -2304,6 +2305,16 @@ def home():
         except Exception as e:
             print(f"⚠️ Failed to load _latest.json: {e}", flush=True)
 
+    # Capture the live stage before any historical browsing overrides it.
+    # Fail closed if the export is missing, malformed, or not a WURD playoff week.
+    live_export = _load_json_safe(latest_path)
+    show_wurd_anthem = (
+        isinstance(live_export, dict)
+        and str(live_export.get("league")) == DEFAULT_LEAGUE_ID
+        and bool(re.fullmatch(r"season_\d+", str(live_export.get("season", ""))))
+        and live_export.get("week") in ("week_19", "week_20", "week_21", "week_23")
+    )
+
     selected_league = request.args.get("league")
     selected_season = request.args.get("season")
     selected_week = request.args.get("week")
@@ -2422,7 +2433,8 @@ def home():
         latest_week_display=latest_week_display,
         current_week=current_week,
         advance_info=advance_info,
-        show_advance_info=show_advance_info
+        show_advance_info=show_advance_info,
+        show_wurd_anthem=show_wurd_anthem
     )
 
 

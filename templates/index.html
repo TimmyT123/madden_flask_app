@@ -1,4 +1,5 @@
-<!-- index_v5_anthem.html -->
+<!-- index_v6_playoff_anthem.html -->
+<!-- v6 CHANGE: Show anthem only during live WURD playoff rounds; add direct anchor. -->
 <!-- v5 CHANGE: Added WURD anthem player; manual playback, repeat, and page-exit pause. -->
 <!-- v4 CHANGE: Added subtle animated WURD fireworks behind the home page content. -->
 <!-- v3 CHANGE: Added WURD Power Rankings to the League navigation menu. -->
@@ -1363,11 +1364,12 @@
 
                     <p class="hero-tagline">Competition Runs Deep</p>
 
-                    <section class="wurd-anthem" aria-labelledby="wurdAnthemTitle">
+                    {% if show_wurd_anthem %}
+                    <section id="wurd-anthem" class="wurd-anthem" aria-labelledby="wurdAnthemTitle" style="scroll-margin-top: calc(var(--nav-height) + 16px)">
                         <div class="wurd-anthem-heading">
                             <span class="wurd-anthem-icon" aria-hidden="true">♫</span>
                             <div>
-                                <div class="wurd-anthem-kicker">Official WURD League Anthem</div>
+                                <div class="wurd-anthem-kicker">Official WURD Playoff Anthem</div>
                                 <h2 id="wurdAnthemTitle">WURD – Who's UR Daddy</h2>
                             </div>
                         </div>
@@ -1381,7 +1383,7 @@
                         </div>
                         <div id="wurdAnthemError" role="status" hidden>Anthem unavailable. Please try again later.</div>
                     </section>
-
+                    {% endif %}
 
                     <div class="hero-scribbles">
                         <div class="scribble">Different<br>Breed</div>
@@ -2005,6 +2007,7 @@
             const audio = document.getElementById('wurdAnthemAudio');
             const repeat = document.getElementById('wurdAnthemRepeat');
             const error = document.getElementById('wurdAnthemError');
+            if (!audio || !repeat || !error) return;
             audio.volume = 0.5;
             repeat.addEventListener('change', () => { audio.loop = repeat.checked; });
             const showError = () => { error.hidden = false; };
