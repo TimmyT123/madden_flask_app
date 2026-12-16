@@ -1,3 +1,4 @@
+// VERSION 13: Pass Switch Reaction recovery, arrival timing, live receiver tracking and quieter buzzer.
 // VERSION 12: Seven-second Full-Field pre-snap alignment (Circle + left stick).
 // VERSION 10: Universal D-pad stop/settings.
 // VERSION 9: Looser coverage, projected catch switching and hold/release interception timing.
@@ -52,7 +53,7 @@ const perfectSound = new Audio("/static/sounds/perfect.mp3");
 perfectSound.volume = 0.6;
 
 const wrongSound = new Audio("/static/sounds/wrong.mp3");
-wrongSound.volume = 0.5;
+wrongSound.volume = 0.12;
 
 // Standard browser Gamepad mapping for DualSense and Xbox controllers.
 const LEFT_STICK_X_AXIS = 0;
@@ -66,6 +67,7 @@ const LEFT_STICK_DEADZONE = 0.14;
 const DEFENDER_MOVE_SPEED = 18.5;
 const FULL_PRE_SNAP_MS = 7000;
 const COVERAGE_RADIUS = 5.5;
+const PASS_REACTION_FINISH_GRACE_MS = 560;
 
 const ROUND_FEEDBACK_MS = 1100;
 const NEXT_TARGET_DELAY_MS = 260;
@@ -657,7 +659,7 @@ function triggerRouteBreak(timestamp) {
     roundLocked = drillType === "pass_switch_reaction";
     roundStartedAt = timestamp;
     if (drillType === "pass_switch_reaction") {
-        activeRoute.passArrivalAt = timestamp + activeRoute.finishDuration;
+        activeRoute.passArrivalAt = activeRoute.startedAt + activeRoute.breakDuration + activeRoute.finishDuration;
     }
 
     showCatchPoint(activeRoute.catchPoint);
@@ -1264,6 +1266,7 @@ function clearRouteVisuals() {
 }
 
 function setReceiverPosition(point, isBreaking = false) {
+    if (activeRoute) activeRoute.currentPoint = { ...point };
     if (!receiverElement) return;
 
     receiverElement.style.left = point.x + "%";
@@ -1362,7 +1365,7 @@ function updateControlledMovement(deltaMs) {
         passReactionMoveWasCorrect = moveError <= 70;
         movementDetails.textContent = passReactionMoveWasCorrect
             ? `First move: GOOD (${Math.round(moveError)}° from ball path). Now time △.`
-            : `First move: WRONG WAY (${Math.round(moveError)}° off). Recover and time △.`;
+            : `First move: WRONG WAY (${Math.round(moveError)}° off). You can still recover!`;
     }
 
     const distance = DEFENDER_MOVE_SPEED * (deltaMs / 1000) * magnitude;
@@ -1597,7 +1600,8 @@ function updatePassSwitchReaction(timestamp) {
         movementDetails.textContent = "Then finish the play: △ ball • □ dive • ✕ safe tackle • RS↑ Hit Stick.";
     }
 
-    if ((passReactionPhase === "throw" || passReactionPhase === "play_ball") && activeRoute.completed && !coverResolved) {
+    if ((passReactionPhase === "throw" || passReactionPhase === "play_ball") && activeRoute.completed && !coverResolved &&
+        timestamp > activeRoute.passArrivalAt + PASS_REACTION_FINISH_GRACE_MS) {
         resolvePassReaction(false);
     }
 }
@@ -1606,6 +1610,7 @@ function handlePassReactionCircle() {
     if (drillType !== "pass_switch_reaction" || !activeRoute || coverResolved) return;
     if (passReactionPhase !== "throw" && passReactionPhase !== "play_ball") return;
 
+    if (passReactionSwitchWasCorrect !== null) return;
     const reactionMs = Math.round(performance.now() - passReactionThrowAt);
     if (passReactionNeedsSwitch) {
         currentControlledId = passReactionBestDefenderId;
@@ -1628,7 +1633,6 @@ function handlePassReactionCircle() {
         passReactionSwitchWasCorrect = false;
         setFeedback("UNNECESSARY ○ SWITCH! You already had the best defender. Recover!", "bad");
         flickDetails.textContent = "Stay on your defender when he is already closest to the ball.";
-        playSound(wrongSound);
     }
     passReactionPhase = "play_ball";
     renderDefenders(passReactionSwitchWasCorrect === true, false);
@@ -1646,7 +1650,6 @@ function handlePassReactionFinish(action) {
 
     if (passReactionNeedsSwitch && passReactionSwitchWasCorrect !== true) {
         setFeedback(`${actionLabel} too soon — you needed ○ first to get the defender nearest the play.`, "bad");
-        playSound(wrongSound);
         resolvePassReaction(false, { action, reason: "missed_switch" });
         return;
     }
@@ -1663,7 +1666,8 @@ function handlePassReactionFinish(action) {
     const now = performance.now();
     const arrival = activeRoute.passArrivalAt || now;
     const timingError = Math.abs(arrival - now);
-    const movementOkay = passReactionMoveWasCorrect !== false;
+    // Judge the final position, not a momentary wrong first movement.
+    const movementOkay = true;
 
     if (action === "play_ball") {
         const distance = Math.hypot(
@@ -1728,6 +1732,7 @@ function resolvePassReaction(success, details = null) {
     coverPhaseActive = false;
     roundLocked = true;
     passReactionPhase = "resolved";
+    clearRoundTimer();
     attempts++;
     if (activeRoute) activeRoute.frozen = true;
 
@@ -1739,7 +1744,7 @@ function resolvePassReaction(success, details = null) {
         const action = details?.action || "play_ball";
 
         if (action === "play_ball") {
-            setFeedback("INTERCEPTION! Correct switch decision, direction, and △ timing.", "good");
+            setFeedback("INTERCEPTION! Good positioning and △ timing.", "good");
             movementDetails.textContent =
                 `Ball play: ${details.distance.toFixed(1)} from catch point · △ ${Math.round(details.timingError)} ms from arrival.`;
         } else if (action === "dive") {
@@ -1768,9 +1773,7 @@ function resolvePassReaction(success, details = null) {
 
         const action = details?.action || null;
         if (!details || details.reason === "missed_switch") {
-            setFeedback("Pass completed — reaction sequence was not finished correctly.", "bad");
-        } else if (passReactionMoveWasCorrect === false) {
-            setFeedback("Missed play — your first movement after taking control went the wrong direction.", "bad");
+            setFeedback(details?.reason === "missed_switch" ? "Missed switch — press ○ before the finish when another defender is closer." : "Pass completed — no defensive finish in time.", "bad");
         } else if (action === "play_ball") {
             if (details.distance > COVERAGE_RADIUS + 2.5) {
                 setFeedback("Missed play — you were not close enough to the catch point when you pressed △.", "bad");
@@ -1787,6 +1790,9 @@ function resolvePassReaction(success, details = null) {
             setFeedback("Pass completed — no defensive finish in time.", "bad");
         }
 
+        if (Number.isFinite(details?.distance) && Number.isFinite(details?.timingError)) {
+            movementDetails.textContent = `Distance: ${details.distance.toFixed(1)} · Timing error: ${Math.round(details.timingError)} ms.`;
+        }
         playSound(wrongSound);
     }
 
