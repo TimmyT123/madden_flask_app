@@ -1,4 +1,5 @@
-<!-- index_v4_fireworks.html -->
+<!-- index_v5_anthem.html -->
+<!-- v5 CHANGE: Added WURD anthem player; manual playback, repeat, and page-exit pause. -->
 <!-- v4 CHANGE: Added subtle animated WURD fireworks behind the home page content. -->
 <!-- v3 CHANGE: Added WURD Power Rankings to the League navigation menu. -->
 <!DOCTYPE html>
@@ -1200,6 +1201,23 @@
                 padding: 16px 22px;
             }
         }
+
+        /* ========== WURD anthem ========== */
+        .wurd-anthem {
+            max-width: 560px; margin: 16px auto 0; padding: 12px 16px;
+            border: 1px solid var(--border-blue-soft); border-radius: 16px;
+            background: linear-gradient(145deg, rgba(9, 30, 51, .92), rgba(4, 12, 24, .92));
+            box-shadow: var(--shadow-blue); text-align: left;
+        }
+        .wurd-anthem-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+        .wurd-anthem-icon { color: var(--gold); font-size: 28px; }
+        .wurd-anthem h2 { margin: 3px 0 0; font-size: 17px; color: var(--text-main); }
+        .wurd-anthem-kicker { color: var(--gold); font-size: 10px; font-weight: 900; letter-spacing: .16em; text-transform: uppercase; }
+        .wurd-anthem audio { display: block; width: 100%; height: 42px; }
+        .wurd-anthem-options { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-top: 5px; color: var(--text-muted); font-size: 12px; }
+        .wurd-anthem-options label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+        .wurd-anthem-options input { accent-color: var(--blue); }
+        @media (max-width: 560px) { .wurd-anthem { padding: 10px; } }
     </style>
 </head>
 
@@ -1344,6 +1362,26 @@
                     </h1>
 
                     <p class="hero-tagline">Competition Runs Deep</p>
+
+                    <section class="wurd-anthem" aria-labelledby="wurdAnthemTitle">
+                        <div class="wurd-anthem-heading">
+                            <span class="wurd-anthem-icon" aria-hidden="true">♫</span>
+                            <div>
+                                <div class="wurd-anthem-kicker">Official WURD League Anthem</div>
+                                <h2 id="wurdAnthemTitle">WURD – Who's UR Daddy</h2>
+                            </div>
+                        </div>
+                        <audio id="wurdAnthemAudio" controls preload="none" aria-label="WURD league anthem">
+                            <source src="{{ url_for('static', filename='audio/wurd-whos-ur-daddy.mp3') }}" type="audio/mpeg">
+                            Your browser does not support audio playback.
+                        </audio>
+                        <div class="wurd-anthem-options">
+                            <span>Turn it up. Game on.</span>
+                            <label><input id="wurdAnthemRepeat" type="checkbox"> Repeat</label>
+                        </div>
+                        <div id="wurdAnthemError" role="status" hidden>Anthem unavailable. Please try again later.</div>
+                    </section>
+
 
                     <div class="hero-scribbles">
                         <div class="scribble">Different<br>Breed</div>
@@ -1960,6 +1998,21 @@
             requestAnimationFrame(updateAndDraw);
         })();
 
+    </script>
+
+    <script>
+        (() => {
+            const audio = document.getElementById('wurdAnthemAudio');
+            const repeat = document.getElementById('wurdAnthemRepeat');
+            const error = document.getElementById('wurdAnthemError');
+            audio.volume = 0.5;
+            repeat.addEventListener('change', () => { audio.loop = repeat.checked; });
+            const showError = () => { error.hidden = false; };
+            audio.addEventListener('error', showError);
+            audio.querySelector('source').addEventListener('error', showError);
+            audio.addEventListener('playing', () => { error.hidden = true; });
+            window.addEventListener('pagehide', () => audio.pause());
+        })();
     </script>
 </body>
 </html>
