@@ -1,3 +1,5 @@
+// VERSION 15: Hold/release Triangle, Square (swat), and X (tackle).
+// VERSION 14: Pass Switch Reaction hold Triangle while moving; release to finish.
 // VERSION 13: Pass Switch Reaction recovery, arrival timing, live receiver tracking and quieter buzzer.
 // VERSION 12: Seven-second Full-Field pre-snap alignment (Circle + left stick).
 // VERSION 10: Universal D-pad stop/settings.
@@ -6,7 +8,7 @@
 // VERSION 7: Live defender movement throughout routes; live-position Switch Stick targeting.
 "use strict";
 
-// VERSION 6: Pass Switch Reaction finish choices — △ play ball, □ dive, ✕ safe tackle, RS↑ Hit Stick
+// VERSION 6: Pass Switch Reaction finish choices — △ play ball, □ swat, ✕ safe tackle, RS↑ Hit Stick
 
 // WURD Switch Stick Practice - Pass Switch Reaction update 2026-10-03
 
@@ -109,6 +111,7 @@ let lastXPressed = false;
 let lastCirclePressed = false;
 let lastSquarePressed = false;
 let lastTrianglePressed = false;
+let passReactionArmed = null;
 let lastHitStickUp = false;
 let passReactionPhase = "idle";
 let passReactionNeedsSwitch = false;
@@ -185,6 +188,7 @@ window.addEventListener("wurd:practice-pause", event => {
 
     if (shouldPause) {
         practicePaused = true;
+        passReactionArmed = null;
         if (fullPlay) { fullPlay.triangleHeld=false; fullPlay.meter.classList.add("hidden"); }
         pauseStartedAt = performance.now();
         pauseActiveTimers();
@@ -264,9 +268,9 @@ document.addEventListener("keydown", function(event) {
     if (drillType === "pass_switch_reaction") {
         const key = event.key.toLowerCase();
         if (key === "o") { event.preventDefault(); handlePassReactionCircle(); return; }
-        if (key === "t" || key === "4") { event.preventDefault(); handlePassReactionFinish("play_ball"); return; }
-        if (key === "3") { event.preventDefault(); handlePassReactionFinish("dive"); return; }
-        if (key === "1") { event.preventDefault(); handlePassReactionFinish("safe"); return; }
+        if (key === "t" || key === "4") { event.preventDefault(); handlePassReactionButton("play_ball", true); return; }
+        if (key === "3") { event.preventDefault(); handlePassReactionButton("swat", true); return; }
+        if (key === "1") { event.preventDefault(); handlePassReactionButton("safe", true); return; }
         if (key === "h") { event.preventDefault(); handlePassReactionFinish("hit_stick"); return; }
     }
 
@@ -284,6 +288,10 @@ document.addEventListener("keydown", function(event) {
 document.addEventListener("keyup", function(event) {
     if (fullMode() && event.key.toLowerCase() === "t") { fullTriangle(false); return; }
     if (practicePaused || modeSelect.value !== "keyboard") return;
+    if (drillType === "pass_switch_reaction") {
+        const action = {t:"play_ball", "4":"play_ball", "3":"swat", "1":"safe"}[event.key.toLowerCase()];
+        if (action) { handlePassReactionButton(action, false); return; }
+    }
 
     if (isMovementKey(event.key)) {
         pressedMovementKeys.delete(event.key.toLowerCase());
@@ -715,9 +723,12 @@ function checkControllerInput() {
     // Read the left stick before interpreting a pre-snap Circle press.
     if (drillType === "pass_switch_reaction") {
         if (circlePressed && !lastCirclePressed) handlePassReactionCircle();
-        if (trianglePressed && !lastTrianglePressed) handlePassReactionFinish("play_ball");
-        if (squarePressed && !lastSquarePressed) handlePassReactionFinish("dive");
-        if (xPressed && !lastXPressed) handlePassReactionFinish("safe");
+        if (trianglePressed && !lastTrianglePressed) handlePassReactionButton("play_ball", true);
+        if (!trianglePressed && lastTrianglePressed) handlePassReactionButton("play_ball", false);
+        if (squarePressed && !lastSquarePressed) handlePassReactionButton("swat", true);
+        if (!squarePressed && lastSquarePressed) handlePassReactionButton("swat", false);
+        if (xPressed && !lastXPressed) handlePassReactionButton("safe", true);
+        if (!xPressed && lastXPressed) handlePassReactionButton("safe", false);
     }
 
     lastXPressed = xPressed;
@@ -1364,7 +1375,7 @@ function updateControlledMovement(deltaMs) {
         const moveError = vectorAngleDifferenceDegrees(direction, desired);
         passReactionMoveWasCorrect = moveError <= 70;
         movementDetails.textContent = passReactionMoveWasCorrect
-            ? `First move: GOOD (${Math.round(moveError)}° from ball path). Now time △.`
+            ? `First move: GOOD (${Math.round(moveError)}° from ball path). Now time your finish release.`
             : `First move: WRONG WAY (${Math.round(moveError)}° off). You can still recover!`;
     }
 
@@ -1384,7 +1395,9 @@ function updateControlledMovement(deltaMs) {
             moved.x - activeRoute.catchPoint.x,
             moved.y - activeRoute.catchPoint.y
         );
-        movementDetails.textContent = remainingDistance <= COVERAGE_RADIUS
+        movementDetails.textContent = passReactionArmed && drillType === "pass_switch_reaction"
+            ? `${passReactionButtonLabel(passReactionArmed)} held — distance ${remainingDistance.toFixed(1)}. Release near arrival.`
+            : remainingDistance <= COVERAGE_RADIUS
             ? "You are in position. Stay inside the catch area until the pass arrives."
             : `Close on the catch area — distance ${remainingDistance.toFixed(1)}.`;
     }
@@ -1531,6 +1544,7 @@ function scheduleNextRound() {
 }
 
 function resetPassReactionState() {
+    passReactionArmed = null;
     passReactionPhase = "idle";
     passReactionNeedsSwitch = false;
     passReactionBestDefenderId = null;
@@ -1597,7 +1611,7 @@ function updatePassSwitchReaction(timestamp) {
         flickDetails.textContent = passReactionNeedsSwitch
             ? "Another defender is closer — react with ○."
             : "You are already the closest defender — DON'T press ○.";
-        movementDetails.textContent = "Then finish the play: △ ball • □ dive • ✕ safe tackle • RS↑ Hit Stick.";
+        movementDetails.textContent = "Then finish the play: hold/release △ interception • □ swat • ✕ safe tackle • RS↑ Hit Stick.";
     }
 
     if ((passReactionPhase === "throw" || passReactionPhase === "play_ball") && activeRoute.completed && !coverResolved &&
@@ -1638,13 +1652,29 @@ function handlePassReactionCircle() {
     renderDefenders(passReactionSwitchWasCorrect === true, false);
 }
 
+function handlePassReactionButton(action, held) {
+    if (held) {
+        if (!gameRunning || practicePaused || drillComplete || coverResolved || !activeRoute ||
+            !["route", "throw", "play_ball"].includes(passReactionPhase)) return;
+        passReactionArmed = action;
+        flickDetails.textContent = `${passReactionButtonLabel(action)} held — keep steering; release near ball arrival.`;
+    } else if (passReactionArmed === action) {
+        passReactionArmed = null;
+        handlePassReactionFinish(action);
+    }
+}
+
+function passReactionButtonLabel(action) {
+    return action === "play_ball" ? "△" : action === "swat" ? "□" : "✕";
+}
+
 function handlePassReactionFinish(action) {
     if (drillType !== "pass_switch_reaction" || !activeRoute || coverResolved) return;
     if (passReactionPhase !== "throw" && passReactionPhase !== "play_ball") return;
 
     const actionLabel =
         action === "play_ball" ? "△" :
-        action === "dive" ? "□" :
+        action === "swat" ? "□" :
         action === "safe" ? "✕" :
         "RS↑";
 
@@ -1669,13 +1699,13 @@ function handlePassReactionFinish(action) {
     // Judge the final position, not a momentary wrong first movement.
     const movementOkay = true;
 
-    if (action === "play_ball") {
+    if (action === "play_ball" || action === "swat") {
         const distance = Math.hypot(
             controlled.x - activeRoute.catchPoint.x,
             controlled.y - activeRoute.catchPoint.y
         );
-        const inPosition = distance <= COVERAGE_RADIUS + 2.5;
-        const timingGood = timingError <= 420;
+        const inPosition = distance <= COVERAGE_RADIUS + (action === "swat" ? 4 : 2.5);
+        const timingGood = timingError <= (action === "swat" ? 520 : 420);
 
         resolvePassReaction(inPosition && timingGood && movementOkay, {
             action,
@@ -1693,17 +1723,14 @@ function handlePassReactionFinish(action) {
     );
 
     const SAFE_TACKLE_RADIUS = COVERAGE_RADIUS + 3.0;
-    const DIVE_TACKLE_RADIUS = COVERAGE_RADIUS + 6.0;
     const HIT_STICK_RADIUS = COVERAGE_RADIUS + 4.0;
 
     const tackleRadius =
-        action === "dive" ? DIVE_TACKLE_RADIUS :
         action === "hit_stick" ? HIT_STICK_RADIUS :
         SAFE_TACKLE_RADIUS;
 
     // Tackles should be made close to the catch/arrival moment.
     const timingWindow =
-        action === "dive" ? 520 :
         action === "hit_stick" ? 390 :
         560;
 
@@ -1732,6 +1759,7 @@ function resolvePassReaction(success, details = null) {
     coverPhaseActive = false;
     roundLocked = true;
     passReactionPhase = "resolved";
+    passReactionArmed = null;
     clearRoundTimer();
     attempts++;
     if (activeRoute) activeRoute.frozen = true;
@@ -1747,10 +1775,10 @@ function resolvePassReaction(success, details = null) {
             setFeedback("INTERCEPTION! Good positioning and △ timing.", "good");
             movementDetails.textContent =
                 `Ball play: ${details.distance.toFixed(1)} from catch point · △ ${Math.round(details.timingError)} ms from arrival.`;
-        } else if (action === "dive") {
-            setFeedback("DIVING TACKLE! □ stopped the receiver.", "good");
+        } else if (action === "swat") {
+            setFeedback("PASS DEFLECTED! □ swatted the ball.", "good");
             movementDetails.textContent =
-                `Dive: ${details.distance.toFixed(1)} from receiver · ${Math.round(details.timingError)} ms from arrival.`;
+                `Swat: ${details.distance.toFixed(1)} from catch point · ${Math.round(details.timingError)} ms from arrival.`;
         } else if (action === "safe") {
             setFeedback("SAFE TACKLE! ✕ wrapped up the receiver.", "good");
             movementDetails.textContent =
@@ -1776,12 +1804,12 @@ function resolvePassReaction(success, details = null) {
             setFeedback(details?.reason === "missed_switch" ? "Missed switch — press ○ before the finish when another defender is closer." : "Pass completed — no defensive finish in time.", "bad");
         } else if (action === "play_ball") {
             if (details.distance > COVERAGE_RADIUS + 2.5) {
-                setFeedback("Missed play — you were not close enough to the catch point when you pressed △.", "bad");
+                setFeedback("Missed play — you were not close enough to the catch point when you released △.", "bad");
             } else {
-                setFeedback("△ timing was off. Play the ball closer to arrival.", "bad");
+                setFeedback("△ release timing was off. Release closer to ball arrival.", "bad");
             }
-        } else if (action === "dive") {
-            setFeedback("Missed □ dive — get closer or time the tackle nearer the catch.", "bad");
+        } else if (action === "swat") {
+            setFeedback("Missed □ swat — get closer to the catch point and release near ball arrival.", "bad");
         } else if (action === "safe") {
             setFeedback("Missed ✕ safe tackle — close the space and wrap up near the catch.", "bad");
         } else if (action === "hit_stick") {
@@ -2040,7 +2068,7 @@ function updateDrillTypeHelp() {
     routeSpeedSelect.disabled = !routeMode;
 
     practiceInstructions.textContent = passReactionMode
-        ? "Move your defender during the route. When the QB throws, decide instantly: press ○ only if another defender is closer. Then steer into the play and finish with △ to play the ball, □ to dive, ✕ for a safe tackle, or Right Stick Up for a Hit Stick."
+        ? "Move your defender during the route. When the QB throws, decide instantly: press ○ only if another defender is closer. Then steer into the play and hold and release △ to intercept, □ to swat, ✕ to tackle near ball arrival, or Right Stick Up for a Hit Stick."
         : coverMode
             ? "Move your defender from the start of the route. At the break, flick the right stick toward the responsible defender while continuing to move with the left stick."
             : selectedType === "route_reaction"
