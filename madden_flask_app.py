@@ -1,5 +1,6 @@
-# madden_flask_app_v9_11.py
-# Version: 9.11
+# madden_flask_app_v9_12.py
+# Version: 9.12
+# AP: owner credential stays private; accept scoped temporary codes, reject stale saves, preserve AP tracking.
 # WURD Champions: add Madden 27 history and all-era totals; feature the latest available champion.
 # Anthem: gate homepage player by the live export, before historical navigation overrides.
 # Added shared practice feedback registration.
@@ -14,6 +15,9 @@ from datetime import datetime
 import os
 import json
 import hmac
+import sqlite3
+import secrets
+from contextlib import closing
 import requests
 from threading import Timer
 from hashlib import sha256
@@ -207,7 +211,14 @@ _roster_lock = Lock()
 
 
 # --- AP Users storage (admin-editable) ---------------------------------------
-ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "change-me")  # set in systemd env
+# Owner credential is never shared with Discord or stored by the AP web UI.
+# Fail closed rather than accepting the old insecure default.
+ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "")
+AP_ACCESS_DB = Path(os.getenv(
+    "WURD_AP_ACCESS_DB", "/home/pi/projects/time_madden_old/data/ap_access.sqlite3"
+)).expanduser().resolve()
+AP_ACCESS_ROLE_FRESH_SECONDS = 120  # Must match the bot's role lease.
+AP_CODE_RE = re.compile(r"ap_[A-Za-z0-9_-]{43}")
 
 AP_USERS_PATH = Path("/home/pi/projects/time_madden_old/ap_users.json")
 trigger_path = AP_USERS_PATH.parent / "_ap_trigger.json"
@@ -289,9 +300,9 @@ def _ap_upsert(entry: dict):
         rows = _ap_read_all()
         for i, r in enumerate(rows):
             if _uid_str(r.get("user_id")) == entry["user_id"]:
-                rows[i] = entry
+                rows[i] = {**r, **entry}
                 _ap_write_all(rows)
-                return entry
+                return rows[i]
         rows.append(entry)
         _ap_write_all(rows)
         return entry
@@ -344,8 +355,52 @@ def _ap_remove(user_id: str) -> bool:
 
     return _ap_lock_call(_inner)
 
-def _admin_ok() -> bool:
-    return request.headers.get("X-Admin-Token") == ADMIN_TOKEN
+def _admin_ok(*, allow_ap_code: bool = False) -> bool:
+    """Owner token or a current, AP-only temporary bearer code.
+
+    Only AP list/batch endpoints accept temporary codes. The bot is the
+    only writer to the private SQLite DB; stale role verification fails closed.
+    """
+    supplied = request.headers.get("X-Admin-Token", "")
+    if not supplied or len(supplied) > 1024:
+        return False
+    if ADMIN_TOKEN and ADMIN_TOKEN != "change-me" and hmac.compare_digest(
+        supplied.encode("utf-8"), ADMIN_TOKEN.encode("utf-8")
+    ):
+        return True
+    if not allow_ap_code or not AP_CODE_RE.fullmatch(supplied):
+        return False
+    digest = sha256(supplied.encode("ascii")).hexdigest()
+    now = int(time())
+    try:
+        # Read-only mode: do not create a file if the bot has never issued a code.
+        uri = AP_ACCESS_DB.as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True, timeout=2)) as conn:
+            row = conn.execute(
+                "SELECT user_id FROM ap_access_codes WHERE token_hash = ? "
+                "AND expires_at > ? AND verified_at >= ? AND verified_at <= ?",
+                (digest, now, now - AP_ACCESS_ROLE_FRESH_SECONDS, now),
+            ).fetchone()
+        return row is not None
+    except (sqlite3.Error, OSError, ValueError):
+        return False
+
+
+@app.after_request
+def _ap_no_cache(response):
+    if request.path == "/admin/ap-users" or request.path.startswith("/admin/ap-users/"):
+        response.headers["Cache-Control"] = "no-store, private"
+        response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+def _ap_list_revision(rows: list[dict]) -> str:
+    # Exclude bot-maintained tracking metadata from the edit revision; the
+    # latest metadata is preserved during Save All under the data lock.
+    fields = ("user_id", "display", "reason", "start", "until", "notes")
+    editable = [{k: str(row.get(k, "") or "") for k in fields} for row in rows]
+    payload = json.dumps(editable, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return '"' + sha256(payload.encode("utf-8")).hexdigest() + '"'
 
 
 # --- AP Users Admin UI (browser) ---------------------------------------------
@@ -359,9 +414,12 @@ from flask import abort
 
 @app.get("/admin/ap-users")
 def ap_users_list():
-    if not _admin_ok():
+    if not _admin_ok(allow_ap_code=True):
         abort(401)
-    return jsonify(_ap_read_all())
+    rows = _ap_lock_call(_ap_read_all)
+    response = jsonify(rows)
+    response.headers["ETag"] = _ap_list_revision(rows)
+    return response
 
 
 def _normalize_ap_batch_row(raw: dict) -> dict:
@@ -407,8 +465,14 @@ def ap_users_save_all():
     Replace the complete AP list atomically, then notify Discord exactly once.
     The admin page stages edits/deletions locally until this endpoint is called.
     """
-    if not _admin_ok():
+    if not _admin_ok(allow_ap_code=True):
         abort(401)
+
+    # Both the user and the web page must be current before a full-list write.
+    # Do not permit an old UI or stale draft to silently overwrite other admins.
+    expected_revision = request.headers.get("If-Match", "")
+    if not expected_revision:
+        return jsonify({"error": "Refresh the AP list before saving (missing list revision)."}), 428
 
     try:
         payload = request.get_json(force=True) or {}
@@ -431,20 +495,33 @@ def ap_users_save_all():
             rows.append(row)
 
         def _inner():
-            _ap_write_all(rows)
-            return rows
+            existing = _ap_read_all()
+            if _ap_list_revision(existing) != expected_revision:
+                return None
+            # Preserve bot-owned AP start/advance markers and any existing
+            # non-editable metadata. Never accept these fields from the browser.
+            by_user = {str(row.get("user_id")): row for row in existing}
+            merged = [{**by_user.get(str(row["user_id"]), {}), **row} for row in rows]
+            _ap_write_all(merged)
+            return merged
 
         saved_rows = _ap_lock_call(_inner)
+        if saved_rows is None:
+            return jsonify({
+                "error": "Another administrator changed the AP list. Your draft was not saved. "
+                         "Review the latest list before applying your changes again."
+            }), 409
 
-        # This is now the ONLY browser-admin action that tells the bot
-        # to publish a new AP bulletin to Discord.
-        set_ap_trigger_ready()
-
-        return jsonify({
+        # This is the only browser-admin action that queues a Discord bulletin.
+        queued = set_ap_trigger_ready()
+        response = jsonify({
             "ok": True,
             "count": len(saved_rows),
             "rows": saved_rows,
-        }), 200
+            "bulletin_queued": queued,
+        })
+        response.headers["ETag"] = _ap_list_revision(saved_rows)
+        return response, 200
 
     except Exception as e:
         return jsonify({"error": str(e)}), 400
@@ -453,7 +530,7 @@ def ap_users_save_all():
 @app.post("/admin/ap-users")
 def ap_users_upsert():
     """Legacy single-row save. It no longer triggers a Discord post."""
-    if not _admin_ok():
+    if not _admin_ok(allow_ap_code=False):
         abort(401)
     try:
         payload = request.get_json(force=True) or {}
@@ -473,7 +550,7 @@ def ap_users_upsert():
 @app.patch("/admin/ap-users/<user_id>")
 def ap_users_update(user_id):
     """Legacy single-row edit. It no longer triggers a Discord post."""
-    if not _admin_ok():
+    if not _admin_ok(allow_ap_code=False):
         abort(401)
     try:
         user_id = _uid_str(user_id)
@@ -494,7 +571,7 @@ def ap_users_update(user_id):
 @app.delete("/admin/ap-users/<user_id>")
 def ap_users_delete(user_id):
     """Legacy single-row delete. It no longer triggers a Discord post."""
-    if not _admin_ok():
+    if not _admin_ok(allow_ap_code=False):
         abort(401)
 
     ok = _ap_remove(_uid_str(user_id))
@@ -1195,22 +1272,19 @@ def _queue_roster_write(league_id: str, data: dict, raw_body: bytes, output_dir:
 
 
 def set_ap_trigger_ready():
-    try:
-        # Ensure file exists
-        if not trigger_path.exists():
-            _atomic_write_json(str(trigger_path), {"ready": False})
-
-        with open(trigger_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-
-        data["ready"] = True
-
+    def _inner():
+        # A generation marker lets the bot acknowledge a particular request
+        # without accidentally clearing another Save All made during posting.
+        data = {"ready": True, "generation": secrets.token_hex(16)}
         _atomic_write_json(str(trigger_path), data)
 
+    try:
+        _ap_lock_call(_inner)
         print("🔥 AP trigger set to READY")
-
+        return True
     except Exception as e:
         print(f"❌ Failed to set AP trigger: {e}")
+        return False
 
 def _upsert_rosters(league_folder: str, incoming: list[dict]) -> list[dict]:
     """Merge incoming roster batch with existing league-wide rosters.json."""

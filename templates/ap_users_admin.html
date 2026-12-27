@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- ap_users_admin_v9_12.html | Version 9.12 -->
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -30,6 +31,7 @@
     .saved { display: inline-block; padding: 4px 8px; background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; border-radius: 999px; font-size: 12px; font-weight: 700; }
     .grid { display: grid; gap: 8px; }
     button:disabled { opacity: .55; cursor: not-allowed; }
+    [hidden] { display: none !important; }
     @media (max-width: 720px) { .row, .row3 { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -41,14 +43,22 @@
   </p>
 
   <div class="card">
-    <div class="flex">
-      <label for="token"><strong>Admin Token</strong></label>
-      <input id="token" type="password" placeholder="Enter X-Admin-Token" style="max-width:420px" />
-      <button class="ghost" onclick="saveToken()">Save token</button>
-      <span class="muted">Stored only in this browser’s localStorage.</span>
+    <form id="loginForm" class="grid">
+      <label for="token"><strong>AP Login</strong></label>
+      <div class="flex">
+        <input id="token" type="password" placeholder="AP login code or site owner's token" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1024" style="max-width:420px" required />
+        <button id="loginButton" type="submit" class="primary">Sign In &amp; Load List</button>
+      </div>
+      <span class="muted small">WURD Admins: DM the bot <strong>!admin</strong>, then select <strong>Generate My AP Login Code</strong>. Codes expire after 60 minutes. Credentials are not saved in your browser.</span>
+    </form>
+    <div id="signedIn" class="flex" hidden>
+      <strong>Signed in</strong>
+      <button class="ghost" type="button" onclick="signOut()">Sign Out</button>
     </div>
+    <p id="loginStatus" class="muted" role="status" aria-live="polite"></p>
   </div>
 
+  <div id="apWorkspace" hidden>
   <div class="card grid">
     <strong>Add / Update AP User</strong>
 
@@ -83,8 +93,9 @@
     </div>
 
     <div class="muted small">
-      CPU/FS/FW eligibility is calculated automatically as the AP start date plus 6 days:
-      3 CPU/FS advances × 2 days per advance.
+      First three advances: CPU or FS. From the fourth advance: play CPU; if unable, contact a Commissioner.
+      The bot records the fourth advance using the actual league stage. No Force Wins.
+      Users who are inactive or on AP cannot trade while in that status.
     </div>
 
     <div class="flex">
@@ -109,7 +120,7 @@
             <th>Display</th>
             <th>Reason</th>
             <th>AP Started</th>
-            <th>CPU/FS/FW Begins</th>
+            <th>4th Advance Begins</th>
             <th>Returns</th>
             <th>Notes</th>
             <th>Actions</th>
@@ -128,6 +139,7 @@
       <span id="saveStatus" class="muted"></span>
     </div>
   </div>
+  </div>
 
   <script>
     const $ = sel => document.querySelector(sel);
@@ -135,17 +147,87 @@
     let currentRows = [];
     let editingUserId = null;
     let dirty = false;
+    let staleDraft = false;
+    let saving = false;
+    let activeToken = '';
+    let listRevision = '';
 
-    function getToken() {
-      const token = $('#token').value || localStorage.getItem('ap_admin_token') || '';
-      if (!$('#token').value && token) $('#token').value = token;
-      return token;
+    function requireLogin(message = 'Sign in using a private AP login code.') {
+      activeToken = '';
+      $('#token').value = '';
+      $('#loginForm').hidden = false;
+      $('#signedIn').hidden = true;
+      $('#apWorkspace').hidden = true;
+      $('#loginStatus').textContent = message;
     }
 
-    function saveToken() {
-      localStorage.setItem('ap_admin_token', $('#token').value || '');
-      $('#formStatus').textContent = 'Token saved locally.';
-      setTimeout(() => $('#formStatus').textContent = '', 1500);
+    async function fetchList(token) {
+      const res = await fetch('/admin/ap-users', {
+        headers: { 'X-Admin-Token': token },
+        cache: 'no-store'
+      });
+      if (res.status === 401) {
+        const err = new Error('Code invalid, expired, revoked, or Admin role could not be verified. Generate a new code in the bot.');
+        err.unauthorized = true;
+        throw err;
+      }
+      if (!res.ok) throw new Error('Unable to load the AP list.');
+      const revision = res.headers.get('ETag');
+      if (!revision) throw new Error('The website does not have the new AP admin API yet. Contact the bot maintainer.');
+      const data = await res.json();
+      if (!Array.isArray(data)) throw new Error('Unexpected AP list response.');
+      return { rows: data.map(normalizeRow), revision };
+    }
+
+    function acceptList(result) {
+      currentRows = result.rows;
+      listRevision = result.revision;
+      renderList();
+      clearForm();
+      markClean();
+    }
+
+    async function signIn(event) {
+      event.preventDefault();
+      const rawCode = $('#token').value;
+      const candidate = rawCode.trim().startsWith('ap_') ? rawCode.trim() : rawCode;
+      if (!candidate) return;
+      const button = $('#loginButton');
+      button.disabled = true;
+      $('#loginStatus').textContent = 'Checking access…';
+      try {
+        const result = await fetchList(candidate);
+        activeToken = candidate;
+        $('#token').value = '';
+        $('#loginForm').hidden = true;
+        $('#signedIn').hidden = false;
+        $('#apWorkspace').hidden = false;
+        $('#loginStatus').textContent = 'Access verified.';
+        if (dirty) {
+          staleDraft = result.revision !== listRevision;
+          $('#saveAllButton').disabled = staleDraft;
+          $('#saveStatus').textContent = staleDraft
+            ? 'The list changed while you were signed out. Review your draft, then refresh before reapplying changes.'
+            : 'Pending changes restored. You may now save.';
+        } else {
+          acceptList(result);
+        }
+      } catch (error) {
+        requireLogin(error.message);
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    function signOut() {
+      if (saving) return;
+      if (dirty && !confirm('Sign out and discard unsaved AP changes?')) return;
+      currentRows = [];
+      listRevision = '';
+      clearForm();
+      renderList();
+      markClean();
+      requireLogin('Signed out. Get a new code in Discord whenever needed.');
     }
 
     function todayYmd() {
@@ -156,15 +238,18 @@
       return `${y}-${m}-${d}`;
     }
 
-    function addDaysYmd(ymd, days) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd || '')) return '';
-      const [y, m, d] = ymd.split('-').map(Number);
-      const date = new Date(Date.UTC(y, m - 1, d + days));
-      return [
-        date.getUTCFullYear(),
-        String(date.getUTCMonth() + 1).padStart(2, '0'),
-        String(date.getUTCDate()).padStart(2, '0')
-      ].join('-');
+    function advanceWeekLabel(value) {
+      if (value === null || value === undefined || value === '') return 'Set by bot after save';
+      if (String(value).toUpperCase() === 'OFFSEASON') return 'Offseason';
+      const week = Number(value);
+      const named = {
+        '-4': 'Preseason Week 4 (Cut Week)', '-3': 'Preseason Week 1',
+        '-2': 'Preseason Week 2', '-1': 'Preseason Week 3',
+        '19': 'Wild Card', '20': 'Divisional Round',
+        '21': 'Conference Championships', '23': 'WURD Bowl'
+      };
+      if (named[String(week)]) return named[String(week)];
+      return Number.isInteger(week) && week >= 1 && week <= 18 ? 'Week ' + week : 'Not recorded';
     }
 
     function prettyDate(ymd) {
@@ -182,7 +267,9 @@
         reason: String(row?.reason ?? '').trim(),
         start: String(row?.start ?? '').trim(),
         until: String(row?.until ?? '').trim(),
-        notes: String(row?.notes ?? '').trim()
+        notes: String(row?.notes ?? '').trim(),
+        // Read-only server metadata; Save All accepts only editable fields.
+        fw_begin_week: row?.fw_begin_week ?? null
       };
     }
 
@@ -217,7 +304,6 @@
 
     function rowHtml(row) {
       const uid = String(row.user_id);
-      const fwEligible = addDaysYmd(row.start, 6);
 
       return `
         <tr data-userid="${escAttr(uid)}">
@@ -225,12 +311,12 @@
           <td>${esc(row.display)}</td>
           <td>${esc(row.reason)}</td>
           <td>${dateCell(row.start)}</td>
-          <td>${dateCell(fwEligible)}</td>
+          <td>${esc(advanceWeekLabel(row.fw_begin_week))}</td>
           <td>${dateCell(row.until)}</td>
           <td>${esc(row.notes)}</td>
           <td>
-            <button class="ghost" onclick="loadIntoForm('${escAttr(uid)}')">Edit</button>
-            <button class="danger" onclick="removeUser('${escAttr(uid)}')">Delete</button>
+            <button class="ghost" data-action="edit">Edit</button>
+            <button class="danger" data-action="remove">Delete</button>
           </td>
         </tr>`;
     }
@@ -248,12 +334,13 @@
       dirty = true;
       $('#changeState').className = 'pending';
       $('#changeState').textContent = message;
-      $('#saveAllButton').disabled = false;
-      $('#saveStatus').textContent = 'Changes have not been sent to Discord.';
+      $('#saveAllButton').disabled = !activeToken || staleDraft;
+      $('#saveStatus').textContent = staleDraft ? 'List changed: refresh before saving.' : 'Changes have not been sent to Discord.';
     }
 
     function markClean(message = 'No pending changes') {
       dirty = false;
+      staleDraft = false;
       $('#changeState').className = 'saved';
       $('#changeState').textContent = message;
       $('#saveAllButton').disabled = true;
@@ -261,28 +348,16 @@
     }
 
     async function loadList() {
-      const token = getToken();
-      if (!token) return;
-
-      if (dirty && !confirm('Discard the pending changes and reload from the server?')) {
-        return;
-      }
-
+      if (saving || !activeToken) return;
+      if (dirty && !confirm('Discard pending changes and reload the latest list from the server?')) return;
       try {
-        const res = await fetch('/admin/ap-users', {
-          headers: { 'X-Admin-Token': token }
-        });
-
-        if (res.status === 401) throw new Error('Unauthorized – check your Admin Token.');
-        if (!res.ok) throw new Error(await res.text());
-
-        const data = await res.json();
-        currentRows = Array.isArray(data) ? data.map(normalizeRow) : [];
-        renderList();
-        clearForm();
-        markClean();
+        acceptList(await fetchList(activeToken));
       } catch (error) {
-        alert('Load failed: ' + error.message);
+        if (error.unauthorized) {
+          requireLogin(error.message + (dirty ? ' Your unsaved draft is preserved.' : ''));
+        } else {
+          alert('Load failed: ' + error.message);
+        }
       }
     }
 
@@ -302,6 +377,7 @@
     }
 
     function upsertDraft() {
+      if (saving || !activeToken) return;
       const uid = $('#user_id').value.trim();
       const start = $('#start').value;
       const until = $('#until').value;
@@ -353,7 +429,8 @@
       }
 
       if (index >= 0) {
-        currentRows[index] = row;
+        // Keep the server's fourth-advance marker visible while drafting edits.
+        currentRows[index] = { ...row, fw_begin_week: currentRows[index].fw_begin_week };
       } else {
         currentRows.push(row);
       }
@@ -364,6 +441,7 @@
     }
 
     function removeUser(userId) {
+      if (saving || !activeToken) return;
       const row = currentRows.find(r => r.user_id === String(userId));
       if (!row) return;
 
@@ -380,13 +458,15 @@
     }
 
     async function saveAll() {
-      const token = getToken();
-      if (!token) {
-        alert('Enter the Admin Token first.');
+      if (saving) return;
+      if (!activeToken || !listRevision || staleDraft) {
+        alert('Sign in and load the latest AP list before saving.');
         return;
       }
 
       const button = $('#saveAllButton');
+      saving = true;
+      $('#apWorkspace').inert = true;
       button.disabled = true;
       $('#saveStatus').textContent = 'Saving the full AP list…';
 
@@ -395,30 +475,48 @@
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
-            'X-Admin-Token': token
+            'X-Admin-Token': activeToken,
+            'If-Match': listRevision
           },
-          body: JSON.stringify({ rows: currentRows.map(normalizeRow) })
+          cache: 'no-store',
+          body: JSON.stringify({ rows: currentRows.map(({user_id, display, reason, start, until, notes}) => ({user_id, display, reason, start, until, notes})) })
         });
 
         const text = await res.text();
         let data = {};
         try { data = text ? JSON.parse(text) : {}; } catch (_) {}
 
+        if (res.status === 401) {
+          requireLogin('Access expired, was revoked or could not be verified. Generate a new code. Your unsaved draft is preserved.');
+          return;
+        }
+        if (res.status === 409 || res.status === 428) {
+          staleDraft = true;
+          button.disabled = true;
+          $('#saveStatus').textContent = data.error || 'List changed. Your draft was not saved.';
+          return;
+        }
         if (!res.ok) {
-          throw new Error(data.error || text || 'Save failed');
+          throw new Error(data.error || 'Save failed');
         }
 
         currentRows = Array.isArray(data.rows)
           ? data.rows.map(normalizeRow)
           : currentRows.map(normalizeRow);
+        listRevision = res.headers.get('ETag') || '';
 
         renderList();
-        markClean('Saved and posted to Discord');
-        $('#saveStatus').textContent = `Saved ${data.count ?? currentRows.length} AP user(s). Discord will update once.`;
+        markClean(data.bulletin_queued ? 'Saved — Discord update queued' : 'Saved — Discord post not queued');
+        $('#saveStatus').textContent = data.bulletin_queued
+          ? `Saved ${data.count ?? currentRows.length} AP user(s). Check the AP channel for the bulletin.`
+          : 'Saved the AP list, but could not queue the bulletin. Use !ap in Discord to repost it.';
       } catch (error) {
-        button.disabled = false;
+        button.disabled = !activeToken || staleDraft;
         $('#saveStatus').textContent = '';
         alert('Save All failed: ' + error.message);
+      } finally {
+        saving = false;
+        $('#apWorkspace').inert = false;
       }
     }
 
@@ -429,10 +527,20 @@
     });
 
     (function init() {
-      const saved = localStorage.getItem('ap_admin_token');
-      if (saved) $('#token').value = saved;
+      // Remove credentials persisted by the legacy page. Neither the owner
+      // token nor temporary AP codes are written to browser storage.
+      try { localStorage.removeItem('ap_admin_token'); } catch (_) {}
+      $('#loginForm').addEventListener('submit', signIn);
+      $('#tbody').addEventListener('click', event => {
+        const button = event.target.closest('button[data-action]');
+        if (!button || !activeToken) return;
+        const row = button.closest('tr[data-userid]');
+        if (!row) return;
+        if (button.dataset.action === 'edit') loadIntoForm(row.dataset.userid);
+        if (button.dataset.action === 'remove') removeUser(row.dataset.userid);
+      });
       clearForm();
-      loadList();
+      requireLogin();
     })();
   </script>
 </body>
