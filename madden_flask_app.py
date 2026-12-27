@@ -1,5 +1,6 @@
-# madden_flask_app_v9_10.py
-# Version: 9.10
+# madden_flask_app_v9_11.py
+# Version: 9.11
+# WURD Champions: add Madden 27 history and all-era totals; feature the latest available champion.
 # Anthem: gate homepage player by the live export, before historical navigation overrides.
 # Added shared practice feedback registration.
 # Schedule: display proposal, confirmation and broadcast team attribution.
@@ -2031,10 +2032,12 @@ def wurd_champions():
     m24_raw = _read_json_from_app_root("wurd_champions_m24.json", [])
     m25_raw = _read_json_from_app_root("wurd_champions_m25.json", [])
     m26_raw = _read_json_from_app_root("wurd_champions_m26.json", [])
+    m27_raw = _read_json_from_app_root("wurd_champions_m27.json", [])
 
     m24 = _normalize(m24_raw)
     m25 = _normalize(m25_raw)
     m26 = _normalize(m26_raw)
+    m27 = _normalize(m27_raw)
 
     DISCORD_MEMBERS_FILE = "/home/pi/projects/discord_members.json"
     members = _read_json_from_app_root(DISCORD_MEMBERS_FILE, {})  # {"123...": "Display Name"}
@@ -2043,12 +2046,19 @@ def wurd_champions():
     m24 = enrich_with_names(m24, members)
     m25 = enrich_with_names(m25, members)
     m26 = enrich_with_names(m26, members)
+    m27 = enrich_with_names(m27, members)
 
-    team_rows, user_rows = build_leaderboards(m24 + m25 + m26, members)
+    all_champs = m24 + m25 + m26 + m27
+    team_rows, user_rows = build_leaderboards(all_champs, members)
 
-    latest_m26_champ = m26[-1] if m26 else None
-
-    all_champs = m24 + m25 + m26
+    # Eras take precedence over franchise years, which can overlap across editions.
+    # Each era is already sorted by sort_order (or year) by _normalize.
+    latest_edition, latest_champ = next(
+        ((edition, records[-1]) for edition, records in
+         (("Madden 27", m27), ("Madden 26", m26), ("Madden 25", m25), ("Madden 24", m24))
+         if records),
+        (None, None),
+    )
 
     def champ_owner_keys(c):
         keys = set()
@@ -2064,23 +2074,24 @@ def wurd_champions():
 
         return keys
 
-    latest_m26_titles = 0
+    latest_titles = 0
 
-    if latest_m26_champ:
-        latest_keys = champ_owner_keys(latest_m26_champ)
+    if latest_champ:
+        latest_keys = champ_owner_keys(latest_champ)
 
-        latest_m26_titles = sum(
+        latest_titles = sum(
             1 for c in all_champs
             if latest_keys and champ_owner_keys(c) & latest_keys
         )
 
-        if latest_m26_titles == 0:
-            latest_m26_titles = 1
+        if latest_titles == 0:
+            latest_titles = 1
 
     return render_template("champions.html",
-                           m24=m24, m25=m25, m26=m26,
-                           latest_m26_champ=latest_m26_champ,
-                           latest_m26_titles=latest_m26_titles,
+                           m24=m24, m25=m25, m26=m26, m27=m27,
+                           latest_edition=latest_edition,
+                           latest_champ=latest_champ,
+                           latest_titles=latest_titles,
                            team_rows=team_rows, user_rows=user_rows)
 
 # Optional: JSON API (kept as your m25 endpoint)

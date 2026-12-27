@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- champions_v9_11.html | Version 9.11 -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -100,14 +101,14 @@
     <canvas id="trophyCanvas"></canvas>
   </section>
 
-  {% if latest_m26_champ %}
+  {% if latest_champ %}
   <div class="latest-champ-text">
-      <div class="latest-label">WURD BOWL CHAMPION</div>
-      <div class="latest-year">{{ latest_m26_champ.year }} WURD BOWL</div>
-      <div class="latest-team">{{ latest_m26_champ.team }}</div>
+      <div class="latest-label">{{ latest_edition|upper }} · WURD BOWL CHAMPION</div>
+      <div class="latest-year">{{ latest_champ.year }} WURD BOWL</div>
+      <div class="latest-team">{{ latest_champ.team }}</div>
       <div class="latest-owner">
-          {{ latest_m26_champ.alias or latest_m26_champ.name or latest_m26_champ.handle or "Champion" }}
-          - {{ latest_m26_titles }}X CHAMPION
+          {{ latest_champ.alias or latest_champ.name or latest_champ.handle or "Champion" }}
+          - {{ latest_titles }}X CHAMPION
       </div>
   </div>
   {% endif %}
@@ -165,6 +166,26 @@
       </ul>
     {% endif %}
 
+
+    <h3>Madden 27</h3>
+    {% if m27 %}
+      <ul>
+        {% for c in m27 %}
+          <li>
+            🏆 {{ c.year }} WURD Bowl Champion — {{ c.team }}
+            {% if c.name %}
+              <span class="alias">({{ c.name }})</span>
+            {% elif c.handle %}
+              <span>@{{ c.handle }}</span>
+            {% elif c.id %}
+              <span class="user">&lt;@{{ c.id }}&gt;</span>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="sub">No champions recorded yet.</p>
+    {% endif %}
 
     <div class="leaderboards">
       <div class="table">
