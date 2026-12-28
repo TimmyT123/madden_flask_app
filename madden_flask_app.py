@@ -1,5 +1,6 @@
-# madden_flask_app_v9_12.py
-# Version: 9.12
+# madden_flask_app_v9_13.py
+# Version: 9.13
+# WURD Champions: use a permanent name archive, preserve IDs for title counts.
 # AP: owner credential stays private; accept scoped temporary codes, reject stale saves, preserve AP tracking.
 # WURD Champions: add Madden 27 history and all-era totals; feature the latest available champion.
 # Anthem: gate homepage player by the live export, before historical navigation overrides.
@@ -1736,7 +1737,7 @@ def _normalize(records):
     for r in records or []:
         year = int(r.get("year", 0))
         team = r.get("team", "")
-        uid = r.get("id") or r.get("discord_id")
+        uid = str(r.get("id") or r.get("discord_id") or "").strip() or None
         handle = r.get("handle")
         alias = r.get("alias", "")
 
@@ -1750,73 +1751,99 @@ def _normalize(records):
             "team": team,
             "id": uid,
             "handle": handle,
-            "alias": alias
+            "alias": alias,
+            "historical_name": r.get("historical_name") or r.get("name")
         })
 
     # sort ascending by sort_order, fallback already handled above
     out.sort(key=lambda x: x["sort_order"])
     return out
 
-def _format_member_name(members: dict, user_id: str) -> str:
+CHAMPION_NAMES_FILE = "wurd_champion_names.json"
+
+def _known_champion_name(value):
+    if not isinstance(value, str):
+        return ""
+    value = value.strip()
+    if not value or value.isdecimal() or re.fullmatch(r"<@!?\d+>", value):
+        return ""
+    if value.casefold().startswith(("deleted user", "deleted_user", "unknown user")):
+        return ""
+    return value
+
+
+def _champion_name_mapping(filename):
+    try:
+        data = _read_json_from_app_root(filename, {})
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        app.logger.warning("Unable to read champion name source %s", filename)
+        return {}
+
+
+def _format_member_name(members, user_id):
     info = members.get(user_id)
-
     if isinstance(info, dict):
-        return (
-            info.get("nickname")
-            or info.get("display_name")
-            or info.get("username")
-            or user_id
+        for field in ("nickname", "display_name", "username"):
+            if name := _known_champion_name(info.get(field)):
+                return name
+    return _known_champion_name(info)
+
+
+def enrich_with_names(records, members, archive=None):
+    archive = archive or {}
+    # Record names/aliases can also identify another win by the same account.
+    by_id = {}
+    for c in records:
+        if c.get("id"):
+            for field in ("historical_name", "alias", "handle"):
+                if name := _known_champion_name(c.get(field)):
+                    by_id.setdefault(c["id"], name)
+                    break
+    for c in records:
+        uid = c.get("id")
+        if not uid:
+            c["name"] = _known_champion_name(c.get("historical_name")) or _known_champion_name(c.get("alias")) or _known_champion_name(c.get("handle"))
+            continue
+        entry = archive.get(uid, {})
+        if isinstance(entry, str):
+            entry = {"historical_name": entry}
+        if not isinstance(entry, dict):
+            entry = {}
+        name = (
+            _known_champion_name(entry.get("manual_name"))
+            or _format_member_name(members, uid)
+            or _known_champion_name(c.get("historical_name"))
+            or _known_champion_name(entry.get("historical_name"))
+            or by_id.get(uid)
+            or _known_champion_name(entry.get("username"))
         )
-
-    if isinstance(info, str):
-        return info
-
-    return user_id
+        c["name_pending"] = not bool(name)
+        c["name"] = name or "Name not yet recovered"
+    return records
 
 
 def build_leaderboards(champions, members=None):
     from collections import Counter
-    members = members or {}
-
-    # team leaderboard
     team_counts = Counter(c["team"] for c in champions if c.get("team"))
-
-    # user key: prefer numeric id; else handle
     def user_key(c):
         return c.get("id") or (f"@{c['handle']}" if c.get("handle") else None)
 
     user_counts = Counter(k for c in champions if (k := user_key(c)))
-
     user_rows = []
     for key, titles in user_counts.most_common():
-        if key.startswith("@"):  # handle-only user
-            display_name = key[1:]
-            mention_text = f"@{display_name}"
-            alias = next((c.get("alias","") for c in champions if user_key(c) == key and c.get("alias")), "")
-        else:  # numeric id user
-            display_name = _format_member_name(members, str(key))
-            mention_text = f"<@{key}>"
-            alias = next((c.get("alias","") for c in champions if c.get("id") == key and c.get("alias")), "")
-
+        rows = [c for c in champions if user_key(c) == key]
+        name = next((c["name"] for c in rows if c.get("name") and not c.get("name_pending")), "")
+        alias = next((c["alias"] for c in rows if c.get("alias") and c["alias"] != name), "")
         user_rows.append({
-            "display_name": display_name,  # now "Nickname (username)" when available
-            "mention": mention_text,
+            "display_name": name or "Name not yet recovered",
+            "id": None if key.startswith("@") else key,
+            "name_pending": not bool(name),
             "alias": alias,
             "titles": titles,
         })
 
-    team_rows = [{"team": t, "titles": n} for t, n in team_counts.most_common()]
-    return team_rows, user_rows
-
-def enrich_with_names(records, members):
-    """Add c['name'] = 'nickname (username)' so templates print a string, not a dict."""
-    if not members:
-        return records
-    for c in records:
-        uid = c.get("id") or c.get("discord_id")
-        if uid:
-            c["name"] = _format_member_name(members, str(uid))
-    return records
+    return [{"team": t, "titles": n} for t, n in team_counts.most_common()], user_rows
 
 
 # --- end helpers ---
@@ -2113,16 +2140,10 @@ def wurd_champions():
     m26 = _normalize(m26_raw)
     m27 = _normalize(m27_raw)
 
-    DISCORD_MEMBERS_FILE = "/home/pi/projects/discord_members.json"
-    members = _read_json_from_app_root(DISCORD_MEMBERS_FILE, {})  # {"123...": "Display Name"}
-
-    # ✅ add names to the era lists too
-    m24 = enrich_with_names(m24, members)
-    m25 = enrich_with_names(m25, members)
-    m26 = enrich_with_names(m26, members)
-    m27 = enrich_with_names(m27, members)
-
+    members = _champion_name_mapping("/home/pi/projects/discord_members.json")
+    archive = _champion_name_mapping(CHAMPION_NAMES_FILE)
     all_champs = m24 + m25 + m26 + m27
+    enrich_with_names(all_champs, members, archive)
     team_rows, user_rows = build_leaderboards(all_champs, members)
 
     # Eras take precedence over franchise years, which can overlap across editions.
@@ -2134,32 +2155,17 @@ def wurd_champions():
         (None, None),
     )
 
-    def champ_owner_keys(c):
-        keys = set()
-
+    def champ_owner_key(c):
         if c.get("id"):
-            keys.add(f"id:{str(c.get('id')).strip()}")
-
-        if c.get("alias"):
-            keys.add(f"alias:{str(c.get('alias')).strip().lower()}")
-
+            return ("id", str(c["id"]))
         if c.get("handle"):
-            keys.add(f"handle:{str(c.get('handle')).strip().lower()}")
-
-        return keys
+            return ("handle", c["handle"].strip().lower())
+        return None
 
     latest_titles = 0
-
     if latest_champ:
-        latest_keys = champ_owner_keys(latest_champ)
-
-        latest_titles = sum(
-            1 for c in all_champs
-            if latest_keys and champ_owner_keys(c) & latest_keys
-        )
-
-        if latest_titles == 0:
-            latest_titles = 1
+        key = champ_owner_key(latest_champ)
+        latest_titles = sum(1 for c in all_champs if key and champ_owner_key(c) == key) or 1
 
     return render_template("champions.html",
                            m24=m24, m25=m25, m26=m26, m27=m27,

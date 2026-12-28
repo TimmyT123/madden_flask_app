@@ -107,7 +107,7 @@
       <div class="latest-year">{{ latest_champ.year }} WURD BOWL</div>
       <div class="latest-team">{{ latest_champ.team }}</div>
       <div class="latest-owner">
-          {{ latest_champ.alias or latest_champ.name or latest_champ.handle or "Champion" }}
+          {{ latest_champ.name or latest_champ.alias or latest_champ.handle or "Champion" }}
           - {{ latest_titles }}X CHAMPION
       </div>
   </div>
@@ -121,7 +121,9 @@
       {% for c in m24 %}
         <li>
           🏆 {{ c.year }} WURD Bowl Champion — {{ c.team }}
-          {% if c.name %}
+          {% if c.name_pending and c.id %}
+            <span class="alias">• <a href="https://discord.com/users/{{ c.id }}" target="_blank" rel="noopener noreferrer">Name not yet recovered</a></span>
+          {% elif c.name %}
             <span class="alias">• {{ c.name }}</span>
           {% elif c.handle %}
             <span>@{{ c.handle }}</span>
@@ -137,7 +139,9 @@
       {% for c in m25 %}
         <li>
           🏆 {{ c.year }} WURD Bowl Champion — {{ c.team }}
-          {% if c.name %}
+          {% if c.name_pending and c.id %}
+            <span class="alias">• <a href="https://discord.com/users/{{ c.id }}" target="_blank" rel="noopener noreferrer">Name not yet recovered</a></span>
+          {% elif c.name %}
             <span class="alias">({{ c.name }})</span>
           {% elif c.handle %}
             <span>@{{ c.handle }}</span>
@@ -154,7 +158,9 @@
         {% for c in m26 %}
           <li>
             🏆 {{ c.year }} WURD Bowl Champion — {{ c.team }}
-            {% if c.name %}
+            {% if c.name_pending and c.id %}
+            <span class="alias">• <a href="https://discord.com/users/{{ c.id }}" target="_blank" rel="noopener noreferrer">Name not yet recovered</a></span>
+          {% elif c.name %}
               <span class="alias">({{ c.name }})</span>
             {% elif c.handle %}
               <span>@{{ c.handle }}</span>
@@ -173,7 +179,9 @@
         {% for c in m27 %}
           <li>
             🏆 {{ c.year }} WURD Bowl Champion — {{ c.team }}
-            {% if c.name %}
+            {% if c.name_pending and c.id %}
+            <span class="alias">• <a href="https://discord.com/users/{{ c.id }}" target="_blank" rel="noopener noreferrer">Name not yet recovered</a></span>
+          {% elif c.name %}
               <span class="alias">({{ c.name }})</span>
             {% elif c.handle %}
               <span>@{{ c.handle }}</span>
@@ -207,10 +215,12 @@
             {% for row in user_rows %}
             <tr>
               <td>
-                {% if row.display_name %}
+                {% if row.name_pending and row.id %}
+                  <a href="https://discord.com/users/{{ row.id }}" target="_blank" rel="noopener noreferrer">Name not yet recovered</a>
+                {% elif row.display_name %}
                   {{ row.display_name }}
                 {% else %}
-                  {{ row.mention | e }}  <!-- prints <@1234> literally if no name -->
+                  Name not yet recovered
                 {% endif %}
                 {% if row.alias %} <span class="alias">• {{ row.alias }}</span>{% endif %}
               </td>
