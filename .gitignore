@@ -28,6 +28,7 @@ uploads/**
 # Local generated/shared files
 weekly_lineups.csv
 discord_members.json
+/wurd_champion_names.json
 
 # macOS
 .DS_Store
