@@ -1,18 +1,19 @@
 <!DOCTYPE html>
+<!-- WURD QB Passing Practice v5.0 — moving receiver reaction drill -->
 <!-- Feedback integration VERSION 1.0 -->
 <!-- Controller-only interface update 2026-12-10 -->
 <html>
 <head>
-    <title>WURD QB Passing Practice</title>
+    <title>WURD QB Passing Practice v5.0</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
 
     <link rel="stylesheet" href="{{ url_for('static', filename='qb_practice.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='practice_feedback.css') }}">
 </head>
-<body data-feedback-practice="qb" data-feedback-version="4">
+<body data-feedback-practice="qb" data-feedback-version="5.0">
 
 <div class="container">
-    <h1><a href="https://wurd-madden.com/" class="home-btn">Back to WURD</a>   WURD QB Passing Practice</h1>
+    <h1><a href="https://wurd-madden.com/" class="home-btn">Back to WURD</a>   WURD QB Passing Practice <span class="qb-version">v5.0</span></h1>
 
     <p class="intro">
         For best results, connect your PS5 or Xbox controller to your laptop/PC.
@@ -20,7 +21,13 @@
     </p>
 
     <div class="settings">
-        <label>Practice Mode:</label>
+        <label for="drillTypeSelect">Drill:</label>
+        <select id="drillTypeSelect">
+            <option value="classic" selected>Classic QB Timing</option>
+            <option value="moving">Moving Receiver Reaction</option>
+        </select>
+
+        <label for="modeSelect">Controller:</label>
         <select id="modeSelect">
             <option value="controller_ps5" selected>PS5 Controller</option>
             <option value="controller_xbox">Xbox Controller</option>
@@ -28,7 +35,7 @@
 
         </select>
 
-        <label>Line Speed:</label>
+        <label for="speedSelect">Pass Meter Speed:</label>
         <select id="speedSelect">
             <option value="3.0">Slow</option>
             <option value="4.4" selected>Normal</option>
@@ -36,7 +43,15 @@
             <option value="6.1">Very Fast</option>
         </select>
 
-        <label>Drill Length:</label>
+        <label id="movingDifficultyLabel" for="movingDifficulty" class="hidden">Receiver Speed:</label>
+        <select id="movingDifficulty" class="hidden">
+            <option value="0">Slow</option>
+            <option value="1" selected>Normal</option>
+            <option value="2">Fast</option>
+            <option value="3">Very Fast</option>
+        </select>
+
+        <label for="drillLengthSelect">Drill Length:</label>
         <select id="drillLengthSelect">
             <option value="free" selected>Free Practice</option>
             <option value="10">10 Throws</option>
@@ -47,6 +62,7 @@
 
         <button id="startBtn">Start Practice</button>
 
+        <div id="movingHelp" class="moving-help hidden">Wait for a green receiver. Press its button, then release for the indicated pass type. No green receiver? Don’t throw.</div>
         <div id="tempoDisplay">
             Tempo: 1200ms | L2 slower | R2 faster
         </div>
@@ -57,8 +73,11 @@
             <span>Score: <strong id="score">0</strong></span>
             <span>Attempts: <strong id="attempts">0</strong></span>
             <span>Accuracy: <strong id="accuracy">0%</strong></span>
+            <span id="reactionStat" class="hidden">Avg. reaction: <strong id="reactionTime">—</strong></span>
+            <span id="missedStat" class="hidden">Missed openings: <strong id="missedOpenings">0</strong></span>
         </div>
 
+        <div id="movingField" class="moving-field hidden" role="group" aria-label="Moving receivers"></div>
         <div id="targetButton" class="target-button">△</div>
 
         <div class="meter">

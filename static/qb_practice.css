@@ -1,3 +1,4 @@
+/* WURD QB Passing Practice v5.0 — moving receiver reaction drill */
 body {
     margin: 0;
     background: #111;
@@ -163,4 +164,116 @@ button {
     font-size: 28px;
     font-weight: bold;
     margin-top: 12px;
+}
+
+
+/* Moving Receiver Reaction: all cues live inside the training field. */
+.qb-version {
+    font-size: 0.45em;
+    color: #9ca3af;
+    white-space: nowrap;
+}
+.moving-help {
+    flex-basis: 100%;
+    text-align: center;
+    color: #cbd5e1;
+    font-size: 0.95rem;
+    line-height: 1.45;
+}
+.game-area.moving-mode {
+    padding: 16px;
+    min-height: 0;
+}
+.moving-mode .scoreboard {
+    gap: 12px 24px;
+    margin-bottom: 14px;
+}
+.moving-field {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    width: 100%;
+    height: clamp(245px, 52vh, 460px);
+    box-sizing: border-box;
+    border: 2px solid #536b63;
+    border-radius: 8px;
+    background-color: #101914;
+    background-image:
+        linear-gradient(90deg, transparent calc(100% - 1px), rgba(160,190,170,0.12) calc(100% - 1px)),
+        linear-gradient(0deg, transparent calc(100% - 1px), rgba(160,190,170,0.07) calc(100% - 1px));
+    background-size: 12.5% 100%, 100% 25%;
+}
+.moving-receiver {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 76px;
+    height: 64px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 1px;
+    border: 2px solid #82908a;
+    border-radius: 12px;
+    background: #212a26;
+    color: #e5e7eb;
+    font-weight: 800;
+    pointer-events: none;
+    will-change: transform;
+}
+.moving-receiver .receiver-symbol {
+    font-size: 29px;
+    line-height: 1;
+}
+.moving-receiver .receiver-cue {
+    height: 12px;
+    line-height: 12px;
+    font-size: 10px;
+    letter-spacing: .04em;
+}
+.moving-receiver.is-open {
+    background: #135b32;
+    border-color: #86efac;
+    color: #fff;
+    box-shadow: 0 0 12px #22c55e80;
+    z-index: 2;
+}
+.moving-receiver.is-holding {
+    background: #065f46;
+    border-color: #f0fdf4;
+    z-index: 3;
+}
+.receiver-meter {
+    display: none;
+    position: relative;
+    overflow: hidden;
+    background: #15231b;
+    border: 1px solid #a7f3d0;
+    border-radius: 3px;
+    width: 84%;
+    height: 5px;
+    box-sizing: border-box;
+}
+.is-open .receiver-meter { display: block; }
+.receiver-zone, .receiver-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+}
+.receiver-zone { background: #86efac; }
+.receiver-line { background: white; width: 2px; }
+.moving-mode .feedback {
+    margin-top: 14px;
+    font-size: 18px;
+    min-height: 44px;
+    line-height: 1.35;
+}
+@media (max-width: 540px) {
+    .container { padding: 12px; }
+    .game-area.moving-mode { padding: 8px; }
+    .moving-receiver { width: 62px; height: 57px; }
+    .moving-receiver .receiver-symbol { font-size: 25px; }
+    .moving-receiver .receiver-cue { font-size: 9px; }
 }
